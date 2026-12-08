@@ -1455,7 +1455,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   return (
     <div className="min-h-screen bg-background">
       {/* ================== Barra superior ================== */}
-      <header className="sticky top-0 z-30 bg-primary text-primary-foreground">
+      <header className="sticky top-0 z-30 bg-background text-foreground neu-raised-sm">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
           <div className="flex items-center gap-2">
             <Tent className="h-5 w-5" strokeWidth={2.25} />
@@ -1469,11 +1469,10 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                 onClick={() => setView(t.key)}
                 aria-current={view === t.key ? "page" : undefined}
                 className={cn(
-                  "relative flex items-center gap-1.5 px-3 font-medium transition-colors",
-                  "after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-t-full after:transition-colors",
+                  "relative my-2 flex items-center gap-1.5 rounded-xl px-3 font-medium transition-[color,box-shadow]",
                   view === t.key
-                    ? "text-primary-foreground after:bg-primary-foreground"
-                    : "text-primary-foreground/60 after:bg-transparent hover:text-primary-foreground"
+                    ? "neu-inset text-primary"
+                    : "text-muted-foreground hover:text-primary"
                 )}
               >
                 <t.icon className="h-4 w-4" />
@@ -1496,7 +1495,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-foreground/15 text-sm font-semibold uppercase transition hover:bg-primary-foreground/25"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-background text-sm font-semibold uppercase text-primary neu-raised-sm transition-shadow active:neu-inset"
                 aria-label="Cuenta"
               >
                 {email.charAt(0) || "?"}
