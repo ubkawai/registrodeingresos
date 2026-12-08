@@ -10,6 +10,8 @@ interface Record {
   scanned_at: string;
   fuente?: "bd" | "api";
   bungalow_id?: string | null;
+  // Pasó el cupo de la reserva: va en la lista anexa
+  anexo?: boolean;
 }
 
 interface RecordsListProps {
@@ -46,9 +48,34 @@ export const RecordsList = ({
     );
   }
 
-  const numbered = records.map((r, i) => ({ r, n: i + 1 }));
-  const rows = newestFirst ? [...numbered].reverse() : numbered;
+  // Los que pasaron el cupo de la reserva van aparte, en la lista anexa, con
+  // su propia numeración
+  const principales = records.filter((r) => !r.anexo);
+  const anexos = records.filter((r) => r.anexo);
 
+  const filas = (lista: Record[]) => {
+    const numbered = lista.map((r, i) => ({ r, n: i + 1 }));
+    return newestFirst ? [...numbered].reverse() : numbered;
+  };
+
+  return (
+    <>
+      {principales.length > 0 && Filas({ rows: filas(principales) })}
+      {anexos.length > 0 && (
+        <section aria-label="Lista anexa" className="mt-3 rounded-md border border-dashed border-warning/60">
+          <h3 className="flex items-baseline justify-between gap-2 border-b border-dashed border-warning/60 bg-warning/10 px-3 py-2 text-sm font-semibold">
+            Lista anexa
+            <span className="text-xs font-normal text-muted-foreground">
+              {anexos.length} fuera del cupo de la reserva
+            </span>
+          </h3>
+          {Filas({ rows: filas(anexos) })}
+        </section>
+      )}
+    </>
+  );
+
+  function Filas({ rows }: { rows: { r: Record; n: number }[] }) {
   return (
     <ol className="divide-y divide-border/70">
       {rows.map(({ r, n }) => {
@@ -153,4 +180,5 @@ export const RecordsList = ({
       })}
     </ol>
   );
+  }
 };

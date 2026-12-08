@@ -84,6 +84,14 @@ import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import { extractDniFromBarcode, lookupDni } from "@/lib/dni";
 import { buscarPorNombre, parsePadronFile, type Padron, type PersonaPadron } from "@/lib/padron";
+import {
+  buscarReservas,
+  cargarReservas,
+  destinoDeReserva,
+  fechaCorta,
+  type ReservaLista,
+  type ReservaSheet,
+} from "@/lib/reservas";
 
 type Fuente = "bd" | "api";
 
@@ -94,6 +102,8 @@ interface Record {
   scanned_at: string;
   fuente?: Fuente;
   bungalow_id?: string | null;
+  // Pasó el cupo de la reserva: va en la lista anexa (lo decide el servidor)
+  anexo?: boolean;
 }
 
 type OpenList = {
@@ -101,6 +111,9 @@ type OpenList = {
   title: string;
   centro_id: string | null;
   lugar_id: string | null;
+  reserva_id: string | null;
+  reserva_cupo: number | null;
+  reserva: ReservaLista | null;
 } & Horario;
 
 const toOpenList = (row: any): OpenList => ({
@@ -108,10 +121,24 @@ const toOpenList = (row: any): OpenList => ({
   title: row.title,
   centro_id: row.centro_id ?? null,
   lugar_id: row.lugar_id ?? null,
+  reserva_id: row.reserva_id ?? null,
+  reserva_cupo: row.reserva_cupo ?? null,
+  reserva: row.reserva ?? null,
   modalidad: row.modalidad ?? null,
   fecha_inicio: row.fecha_inicio ?? null,
   fecha_fin: row.fecha_fin ?? null,
 });
+
+// Reserva del Sheet de la lista en curso (o la elegida antes de crearla)
+type ReservaElegida = { id: string; cupo: number | null; datos: ReservaLista };
+
+// Aviso para elegir la reserva al registrar el primer DNI
+type AskReserva = {
+  cargando?: boolean;
+  error?: string;
+  reservas: ReservaSheet[];
+  sugeridas: ReservaSheet[];
+};
 
 const SIN_HORARIO: Horario = { modalidad: null, fecha_inicio: null, fecha_fin: null };
 
@@ -137,6 +164,7 @@ const toRecord = (r: any): Record => ({
   scanned_at: r.scanned_at,
   fuente: r.fuente === "bd" || r.fuente === "api" ? r.fuente : undefined,
   bungalow_id: r.bungalow_id ?? null,
+  anexo: !!r.anexo,
 });
 
 const toPadron = (row: any): Padron | null =>
@@ -253,8 +281,32 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
 
   const destinoCompleto = !!centroId && (lugaresDe(centroId).length === 0 || !!lugarId);
 
-  // Bungalows del lugar de la lista en curso y cuántos hay en cada uno
-  const bungalowsLista = bungalowsDe(lugarId, currentRecords.map((r) => r.bungalow_id));
+  const bungalowsRef = useRef<Bungalow[]>([]);
+  bungalowsRef.current = bungalows;
+
+  // ====== Reserva del Sheet ======
+  const [reservaLista, setReservaLista] = useState<ReservaElegida | null>(null);
+  const reservaRef = useRef<ReservaElegida | null>(null);
+  // Se eligió seguir sin reserva (hasta cerrar la lista)
+  const sinReservaRef = useRef(false);
+  const [askReserva, setAskReserva] = useState<AskReserva | null>(null);
+  const [buscarReserva, setBuscarReserva] = useState("");
+
+  const fijarReserva = (r: ReservaElegida | null) => {
+    reservaRef.current = r;
+    setReservaLista(r);
+  };
+
+  // Bungalows del lugar de la lista en curso y cuántos hay en cada uno. Con
+  // reserva, solo los bungalows de la reserva (y los ya asignados).
+  const bungalowsLista = (() => {
+    const asignados = currentRecords.map((r) => r.bungalow_id);
+    const todos = bungalowsDe(lugarId, asignados);
+    const deReserva = reservaLista?.datos.bungalow_ids ?? [];
+    if (!deReserva.length) return todos;
+    const solo = todos.filter((b) => deReserva.includes(b.id) || asignados.includes(b.id));
+    return solo.length ? solo : todos;
+  })();
   const ocupacion = useMemo(() => {
     const m = new Map<string | null, number>();
     for (const r of currentRecords) m.set(r.bungalow_id ?? null, (m.get(r.bungalow_id ?? null) ?? 0) + 1);
@@ -392,6 +444,9 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
       const h = { modalidad: list.modalidad, fecha_inicio: list.fecha_inicio, fecha_fin: list.fecha_fin };
       horarioRef.current = h;
       setHorario(h);
+      if (list.reserva_id && list.reserva) {
+        fijarReserva({ id: list.reserva_id, cupo: list.reserva_cupo, datos: list.reserva });
+      }
     }
   };
 
@@ -409,6 +464,8 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     setLastAddedId(null);
     seenDnisRef.current = new Set(pendingDnisRef.current);
     sinPadronRef.current = false;
+    fijarReserva(null);
+    sinReservaRef.current = false;
   };
 
   // Trae la lista abierta y sus registros (al entrar, al reconectar y al
@@ -525,6 +582,14 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
         lugar_id: lugarIdRef.current,
         ...horarioRef.current,
         ...calcularHorario(horarioRef.current),
+        // Solo con reserva vinculada (sin ella, la lista se crea como antes)
+        ...(reservaRef.current
+          ? {
+              reserva_id: reservaRef.current.id,
+              reserva_cupo: reservaRef.current.cupo,
+              reserva: reservaRef.current.datos,
+            }
+          : {}),
       })
       .select()
       .single();
@@ -773,7 +838,11 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
       addRecord(toRecord(row));
       bumpRead();
 
-      if (fuera) toast.error(`No está en la lista: ${nombre}`);
+      if (row.anexo) {
+        toast.warning(
+          `Cupo completo (${reservaRef.current?.cupo ?? ""} asistentes): ${nombre} va a la lista anexa`
+        );
+      } else if (fuera) toast.error(`No está en la lista: ${nombre}`);
       else if (porNombre) toast.success(`Validado por nombre: ${nombre}. Su DNI quedó guardado en la lista.`);
       else toast.success(`Agregado: ${nombre}`);
 
@@ -803,6 +872,14 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   const enqueueCode = (raw: string) => {
     const code = raw.trim();
     if (!code) return;
+
+    // Antes de la primera lectura se busca la reserva del grupo en el Sheet:
+    // trae las fechas, el destino y el cupo
+    if (recordsRef.current.length === 0 && !reservaRef.current && !sinReservaRef.current) {
+      pendingCodeRef.current = { code, at: Date.now() };
+      resolverReserva(true);
+      return;
+    }
 
     // Antes de la primera lectura se pide el destino de la lista (centro y lugar)
     if (faltaDestino() && recordsRef.current.length === 0) {
@@ -894,11 +971,111 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   const elegirDestinoYSeguir = async (cId: string, lId: string | null) => {
     setAskLugar(false);
     await cambiarDestino(cId, lId);
-    // Sigue el flujo normal con la lectura en espera (puede pedir el padrón)
+    retomarLectura();
+  };
+
+  // Sigue el flujo normal con la lectura en espera (puede pedir el destino o
+  // el padrón)
+  const retomarLectura = () => {
     const pending = pendingCodeRef.current;
     pendingCodeRef.current = null;
     if (pending && Date.now() - pending.at < 2 * 60 * 1000) enqueueCode(pending.code);
     else focusScan();
+  };
+
+  // ================== Reserva del Sheet ==================
+  // Busca la reserva por el título de la lista (institución o contacto). Con
+  // una sola coincidencia se vincula sola; si no, se elige en el aviso.
+  // conLectura: hay un DNI en espera que se registra después.
+  const resolverReserva = async (conLectura: boolean) => {
+    setBuscarReserva("");
+    setAskReserva({ cargando: true, reservas: [], sugeridas: [] });
+    try {
+      const { reservas } = await cargarReservas();
+      const sugeridas = buscarReservas(listTitleRef.current, reservas);
+      if (conLectura && sugeridas.length === 1) {
+        setAskReserva(null);
+        await vincularReserva(sugeridas[0]);
+        retomarLectura();
+        return;
+      }
+      setAskReserva({ reservas, sugeridas });
+    } catch (e: any) {
+      setAskReserva({ reservas: [], sugeridas: [], error: e?.message ?? "Error desconocido" });
+    }
+  };
+
+  // La lista toma de la reserva el título (si no tiene uno del Excel), las
+  // fechas, el destino y el cupo
+  const vincularReserva = async (r: ReservaSheet) => {
+    const destino = destinoDeReserva(
+      r,
+      centrosActivosRef.current,
+      lugaresActivosRef.current,
+      bungalowsRef.current.filter((b) => b.activo)
+    );
+    const elegida: ReservaElegida = {
+      id: r.id,
+      cupo: r.asistentes,
+      datos: { ...r, bungalow_ids: destino.bungalow_ids, sin_ubicar: destino.sin_ubicar },
+    };
+    fijarReserva(elegida);
+    sinReservaRef.current = false;
+
+    const titulo = listTitleRef.current.trim();
+    const nuevoTitulo = !titulo || titulo === defaultTitle() ? r.cliente : null;
+    if (nuevoTitulo) {
+      setListTitle(nuevoTitulo);
+      listTitleRef.current = nuevoTitulo;
+    }
+
+    const modalidad: Modalidad = r.salida && r.salida !== r.ingreso ? "estadia" : "full_day";
+    await cambiarHorario({ modalidad, fecha_inicio: r.ingreso, fecha_fin: r.salida || r.ingreso });
+    if (destino.centro_id) await cambiarDestino(destino.centro_id, destino.lugar_id);
+
+    // Lista ya creada: se guarda ahora
+    const list = openListRef.current;
+    if (list) {
+      const { error } = await supabase
+        .from("scan_lists")
+        .update({
+          reserva_id: elegida.id,
+          reserva_cupo: elegida.cupo,
+          reserva: elegida.datos,
+          ...(nuevoTitulo ? { title: nuevoTitulo } : {}),
+        })
+        .eq("id", list.id);
+      if (error) toast.error("No se pudo guardar la reserva en la lista: " + error.message);
+      else
+        openListRef.current = {
+          ...openListRef.current!,
+          reserva_id: elegida.id,
+          reserva_cupo: elegida.cupo,
+          reserva: elegida.datos,
+          ...(nuevoTitulo ? { title: nuevoTitulo } : {}),
+        };
+    }
+
+    toast.success(
+      `Reserva de ${r.cliente}: ${fechaCorta(r.ingreso)}` +
+        (r.salida && r.salida !== r.ingreso ? ` al ${fechaCorta(r.salida)}` : "") +
+        (r.asistentes ? ` · ${r.asistentes} asistentes` : "")
+    );
+    if (destino.sin_ubicar.length) {
+      toast.warning(`No se encontró en Eventos: ${destino.sin_ubicar.join(", ")}. Asígnalo a mano.`);
+    }
+  };
+
+  const elegirReservaYSeguir = async (r: ReservaSheet) => {
+    setAskReserva(null);
+    await vincularReserva(r);
+    retomarLectura();
+  };
+
+  const seguirSinReserva = () => {
+    sinReservaRef.current = true;
+    setAskReserva(null);
+    retomarLectura();
   };
 
   const continueSinPadron = () => {
@@ -915,14 +1092,15 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
 
   // Lector alámbrico o inalámbrico (ambos funcionan como teclado)
   useBarcodeScanner(enqueueCode, {
-    enabled: !!session && view === "registro" && !askPadron && !askLugar && !finalizarOpen,
+    enabled:
+      !!session && view === "registro" && !askPadron && !askLugar && !askReserva && !finalizarOpen,
   });
 
   // Cámara del celular o la laptop. Queda abierta para leer varios DNI; se
   // oculta mientras se pide el destino o la lista y vuelve al cerrarlos.
   const [camara, setCamara] = useState(false);
   const camaraActiva =
-    camara && view === "registro" && !askPadron && !askLugar && !finalizarOpen;
+    camara && view === "registro" && !askPadron && !askLugar && !askReserva && !finalizarOpen;
 
   // Mantiene el foco en el campo del lector
   useEffect(() => {
@@ -1322,6 +1500,130 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* ================== ¿De qué reserva es la lista? (Sheet) ================== */}
+      <AlertDialog
+        open={!!askReserva}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAskReserva(null);
+            pendingCodeRef.current = null;
+            focusScan();
+          }
+        }}
+      >
+        <AlertDialogContent className="max-w-lg rounded-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-sign text-2xl font-bold">
+              ¿De qué reserva es este grupo?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-base">
+              {askReserva?.cargando
+                ? "Buscando las reservas de hoy en el Sheet…"
+                : askReserva?.error
+                  ? "No se pudo leer la hoja de reservas."
+                  : askReserva?.sugeridas.length
+                    ? `Hay ${askReserva.sugeridas.length} reservas que coinciden con "${listTitle.trim()}". Elige la correcta.`
+                    : "Reservas pagadas en curso o que llegan hasta mañana. La lista tomará sus fechas, el lugar y el cupo de asistentes."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {askReserva?.cargando ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : askReserva?.error ? (
+            <div className="space-y-3">
+              <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                {askReserva.error}
+              </p>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => resolverReserva(!!pendingCodeRef.current)}
+              >
+                Reintentar
+              </Button>
+            </div>
+          ) : askReserva ? (
+            (() => {
+              const q = buscarReserva.trim();
+              const base = askReserva.sugeridas.length && !q ? askReserva.sugeridas : askReserva.reservas;
+              const lista = q ? buscarReservas(q, base) : base;
+              return (
+                <div className="space-y-2">
+                  {askReserva.reservas.length > 6 && (
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={buscarReserva}
+                        onChange={(e) => setBuscarReserva(e.target.value)}
+                        placeholder="Buscar por institución o contacto"
+                        className="pl-9"
+                      />
+                    </div>
+                  )}
+                  <div className="grid max-h-[50vh] gap-2 overflow-y-auto">
+                    {lista.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        {askReserva.reservas.length === 0
+                          ? "No hay reservas pagadas en curso ni para hoy o mañana."
+                          : "Ninguna reserva coincide con la búsqueda."}
+                      </p>
+                    ) : (
+                      lista.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => elegirReservaYSeguir(r)}
+                          className="rounded-md border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary hover:bg-muted/50"
+                        >
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className="font-semibold">{r.cliente}</span>
+                            <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                              {fechaCorta(r.ingreso)}
+                              {r.salida && r.salida !== r.ingreso ? ` – ${fechaCorta(r.salida)}` : ""}
+                            </span>
+                          </span>
+                          {r.institucion && r.institucion !== r.cliente && (
+                            <span className="block text-sm text-muted-foreground">{r.institucion}</span>
+                          )}
+                          <span className="mt-0.5 block text-sm text-muted-foreground">
+                            {[
+                              r.sede,
+                              r.asistentes ? `${r.asistentes} asistentes` : "sin cupo en el Sheet",
+                              r.alojamientos.join(", "),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  {askReserva.sugeridas.length > 0 && !q && (
+                    <Button
+                      variant="ghost"
+                      className="w-full"
+                      onClick={() =>
+                        setAskReserva({ ...askReserva, sugeridas: [] })
+                      }
+                    >
+                      Ver todas las reservas ({askReserva.reservas.length})
+                    </Button>
+                  )}
+                </div>
+              );
+            })()
+          ) : null}
+
+          <AlertDialogFooter>
+            <Button variant="outline" onClick={seguirSinReserva} disabled={askReserva?.cargando}>
+              {pendingCodeRef.current ? "Seguir sin reserva" : "Cancelar"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* ================== ¿A dónde va la lista? (centro y lugar) ================== */}
       <AlertDialog
         open={askLugar}
@@ -1567,6 +1869,97 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                 hasPadron={!!padronMap}
                 animate={readSeq > 0}
               />
+
+              {/* Reserva del Sheet: fechas, alojamientos y cupo */}
+              <section aria-label="Reserva" className="rounded-lg border bg-card p-4">
+                {reservaLista ? (
+                  (() => {
+                    const r = reservaLista.datos;
+                    const enCupo = currentRecords.filter((x) => !x.anexo).length;
+                    const anexos = currentRecords.length - enCupo;
+                    const cupo = reservaLista.cupo;
+                    return (
+                      <>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              Reserva del Sheet
+                            </p>
+                            <p className="truncate font-semibold" title={r.cliente}>
+                              {r.cliente}
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              {[
+                                r.sede,
+                                fechaCorta(r.ingreso) +
+                                  (r.salida && r.salida !== r.ingreso ? ` al ${fechaCorta(r.salida)}` : ""),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          </div>
+                          {cupo ? (
+                            <p className="shrink-0 text-right">
+                              <span
+                                className={cn(
+                                  "font-sign text-2xl font-bold tabular-nums",
+                                  enCupo >= cupo && "text-warning"
+                                )}
+                              >
+                                {enCupo}
+                              </span>
+                              <span className="text-sm text-muted-foreground"> de {cupo}</span>
+                              {anexos > 0 && (
+                                <span className="block text-xs font-medium text-warning">
+                                  +{anexos} en lista anexa
+                                </span>
+                              )}
+                            </p>
+                          ) : (
+                            <p className="shrink-0 text-xs text-muted-foreground">Sin cupo en el Sheet</p>
+                          )}
+                        </div>
+                        {r.alojamientos.length > 0 && (
+                          <p className="mt-2 text-sm">
+                            <BedDouble className="mr-1 inline h-4 w-4 text-muted-foreground" />
+                            {r.alojamientos.join(", ")}
+                          </p>
+                        )}
+                        {r.sin_ubicar.length > 0 && (
+                          <p className="mt-1 text-xs text-warning">
+                            Sin ubicar en Eventos: {r.sin_ubicar.join(", ")}
+                          </p>
+                        )}
+                        {currentRecords.length === 0 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="mt-1 h-8 px-2"
+                            onClick={() => resolverReserva(false)}
+                          >
+                            Cambiar reserva
+                          </Button>
+                        )}
+                      </>
+                    );
+                  })()
+                ) : (
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm text-muted-foreground">
+                      Sin reserva del Sheet.
+                      {currentRecords.length === 0 && " Se busca sola al registrar el primer DNI."}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => resolverReserva(false)}
+                    >
+                      Vincular
+                    </Button>
+                  </div>
+                )}
+              </section>
 
               {/* Lista de invitados: barra de llegada */}
               <section aria-label="Lista de invitados">

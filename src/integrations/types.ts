@@ -410,6 +410,9 @@ export type Database = {
           modalidad: string | null
           padron: Json | null
           padron_archivo: string | null
+          reserva: Json | null
+          reserva_cupo: number | null
+          reserva_id: string | null
           title: string
           user_id: string
         }
@@ -427,6 +430,9 @@ export type Database = {
           modalidad?: string | null
           padron?: Json | null
           padron_archivo?: string | null
+          reserva?: Json | null
+          reserva_cupo?: number | null
+          reserva_id?: string | null
           title: string
           user_id: string
         }
@@ -444,6 +450,9 @@ export type Database = {
           modalidad?: string | null
           padron?: Json | null
           padron_archivo?: string | null
+          reserva?: Json | null
+          reserva_cupo?: number | null
+          reserva_id?: string | null
           title?: string
           user_id?: string
         }
@@ -466,6 +475,7 @@ export type Database = {
       }
       scanned_records: {
         Row: {
+          anexo: boolean
           bungalow_id: string | null
           dni_number: string
           fuente: string | null
@@ -476,6 +486,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          anexo?: boolean
           bungalow_id?: string | null
           dni_number: string
           fuente?: string | null
@@ -486,6 +497,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          anexo?: boolean
           bungalow_id?: string | null
           dni_number?: string
           fuente?: string | null
