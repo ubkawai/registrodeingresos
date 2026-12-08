@@ -47,6 +47,11 @@ import {
   type Horario,
   type Lugar,
   type Modalidad,
+  type Ubicacion,
+  desdeUbicacion,
+  valorUbicacion,
+  NOMBRE_GENERAL,
+  UBICACION_GENERAL,
 } from "@/lib/estadia";
 import { toast } from "sonner";
 import {
@@ -102,6 +107,7 @@ interface Record {
   scanned_at: string;
   fuente?: Fuente;
   bungalow_id?: string | null;
+  lugar_id?: string | null; // lugar entero sin bungalow (ninguno = lista general)
   // Pasó el cupo de la reserva: va en la lista anexa (lo decide el servidor)
   anexo?: boolean;
 }
@@ -164,6 +170,7 @@ const toRecord = (r: any): Record => ({
   scanned_at: r.scanned_at,
   fuente: r.fuente === "bd" || r.fuente === "api" ? r.fuente : undefined,
   bungalow_id: r.bungalow_id ?? null,
+  lugar_id: r.lugar_id ?? null,
   anexo: !!r.anexo,
 });
 
@@ -222,10 +229,10 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
           (b) => b.lugar_id === lId && (b.activo || (incluir ?? []).includes(b.id))
         )
       : [];
-  // Bungalow al que va cada DNI que se escanea (el grupo llega por bungalow)
-  const [bungalowActual, setBungalowActual] = useState<string | null>(null);
-  const bungalowActualRef = useRef<string | null>(null);
-  bungalowActualRef.current = bungalowActual;
+  // Dónde va cada DNI que se escanea (el grupo llega por bungalow o lugar)
+  const [ubicacionActual, setUbicacionActual] = useState<string>(UBICACION_GENERAL);
+  const ubicacionActualRef = useRef<string>(UBICACION_GENERAL);
+  ubicacionActualRef.current = ubicacionActual;
   const centrosActivos = useMemo(() => centros.filter((c) => c.activo), [centros]);
   const lugaresActivos = useMemo(() => lugares.filter((l) => l.activo), [lugares]);
   const lugaresDe = (cId: string | null) => lugaresActivos.filter((l) => l.centro_id === cId);
@@ -304,27 +311,43 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     return lId && ids.includes(lId) ? ids : lId ? [lId] : [];
   };
 
-  // Bungalows de una lista: los de todos sus lugares. En un lugar que la
-  // reserva no ocupa entero, solo los de la reserva (y los ya asignados).
-  const bungalowsParaLista = (
+  // Dónde puede quedarse cada acampante de una lista (además de la lista
+  // general): en cada lugar, sus bungalows (en un lugar que la reserva no
+  // ocupa entero, solo los de la reserva y los ya asignados) o, si no tiene
+  // bungalows, el lugar entero.
+  const ubicacionesParaLista = (
     lId: string | null | undefined,
     reserva: ReservaLista | null | undefined,
-    asignados: (string | null | undefined)[]
-  ) => {
+    registros: { bungalow_id?: string | null; lugar_id?: string | null }[]
+  ): Ubicacion[] => {
     const deReserva = reserva?.bungalow_ids ?? [];
-    return lugaresDeLista(lId, reserva).flatMap((id) => {
+    const asignados = registros.map((r) => r.bungalow_id);
+    const lugaresIds = lugaresDeLista(lId, reserva);
+    const out: Ubicacion[] = lugaresIds.flatMap((id) => {
       const todos = bungalowsDe(id, asignados);
-      if (!todos.some((b) => deReserva.includes(b.id))) return todos;
-      return todos.filter((b) => deReserva.includes(b.id) || asignados.includes(b.id));
+      const elegidos = todos.some((b) => deReserva.includes(b.id))
+        ? todos.filter((b) => deReserva.includes(b.id) || asignados.includes(b.id))
+        : todos;
+      return elegidos.length
+        ? elegidos.map((b) => ({ valor: `b:${b.id}`, nombre: b.nombre }))
+        : [{ valor: `l:${id}`, nombre: nombreDestino(null, id) }];
     });
+    // Lo ya asignado que quedó fuera (p. ej. se cambió el lugar): se sigue viendo
+    for (const r of registros) {
+      const valor = valorUbicacion(r);
+      if (valor === UBICACION_GENERAL || out.some((u) => u.valor === valor)) continue;
+      const nombre = r.bungalow_id
+        ? bungalows.find((b) => b.id === r.bungalow_id)?.nombre
+        : nombreDestino(null, r.lugar_id);
+      if (nombre) out.push({ valor, nombre });
+    }
+    return out;
   };
 
-  // Bungalows de la lista en curso y cuántos hay en cada uno
-  const bungalowsLista = bungalowsParaLista(
-    lugarId,
-    reservaLista?.datos,
-    currentRecords.map((r) => r.bungalow_id)
-  );
+  // Ubicaciones de la lista en curso. Solo se elige si hay más de una; si
+  // el grupo ocupa un solo espacio, todos van a la lista general.
+  const ubicacionesLista = ubicacionesParaLista(lugarId, reservaLista?.datos, currentRecords);
+  const elegirUbicacion = ubicacionesLista.length > 1;
   // Lo que alquila la reserva: el lugar entero ("Casa Grande") o, si solo son
   // algunos bungalows, esos bungalows ("Playa Sur 5")
   const etiquetasDestino = (lId: string | null | undefined, reserva: ReservaLista | null | undefined) => {
@@ -338,35 +361,34 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   };
   const lugaresReserva = reservaLista ? etiquetasDestino(lugarId, reservaLista.datos) : [];
   const ocupacion = useMemo(() => {
-    const m = new Map<string | null, number>();
-    for (const r of currentRecords) m.set(r.bungalow_id ?? null, (m.get(r.bungalow_id ?? null) ?? 0) + 1);
+    const m = new Map<string, number>();
+    for (const r of currentRecords) m.set(valorUbicacion(r), (m.get(valorUbicacion(r)) ?? 0) + 1);
     return m;
   }, [currentRecords]);
 
+  // Si lo elegido ya no es de la lista (cambió el lugar o la reserva), vuelve
+  // a la lista general
+  const clavesUbicaciones = ubicacionesLista.map((u) => u.valor).join("|");
   useEffect(() => {
-    if (bungalowActual && !bungalows.some((b) => b.id === bungalowActual && b.lugar_id === lugarId)) {
-      setBungalowActual(null);
+    if (ubicacionActual !== UBICACION_GENERAL && !clavesUbicaciones.split("|").includes(ubicacionActual)) {
+      setUbicacionActual(UBICACION_GENERAL);
     }
-  }, [lugarId, bungalows]);
+  }, [clavesUbicaciones]);
 
-  // Cambia el bungalow de un acampante (lista en curso o lista en estadía)
-  const cambiarBungalow = async (recordId: string, bungalowId: string | null) => {
-    const { error } = await supabase
-      .from("scanned_records")
-      .update({ bungalow_id: bungalowId })
-      .eq("id", recordId);
+  // Cambia dónde se queda un acampante (lista en curso o lista en estadía)
+  const cambiarUbicacion = async (recordId: string, valor: string) => {
+    const cambio = desdeUbicacion(valor);
+    const { error } = await supabase.from("scanned_records").update(cambio).eq("id", recordId);
     if (error) {
-      toast.error("No se pudo cambiar el bungalow: " + error.message);
+      toast.error("No se pudo cambiar dónde se queda: " + error.message);
       return;
     }
-    setCurrentRecords((prev) =>
-      prev.map((r) => (r.id === recordId ? { ...r, bungalow_id: bungalowId } : r))
-    );
+    setCurrentRecords((prev) => prev.map((r) => (r.id === recordId ? { ...r, ...cambio } : r)));
     setSavedLists((prev) =>
       prev.map((l) => ({
         ...l,
         scanned_records: (l.scanned_records || []).map((r: Record) =>
-          r.id === recordId ? { ...r, bungalow_id: bungalowId } : r
+          r.id === recordId ? { ...r, ...cambio } : r
         ),
       }))
     );
@@ -843,7 +865,11 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
           scanned_at: new Date().toISOString(),
           user_id: userId!,
           fuente,
-          bungalow_id: bungalowActualRef.current,
+          // lugar_id solo si va a un lugar entero (así, sin la migración
+          // aplicada, el escaneo normal sigue funcionando)
+          ...(({ bungalow_id, lugar_id }) => ({ bungalow_id, ...(lugar_id ? { lugar_id } : {}) }))(
+            desdeUbicacion(ubicacionActualRef.current)
+          ),
         })
         .select()
         .single();
@@ -1852,47 +1878,50 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                 />
               </div>
 
-              {bungalowsLista.length > 0 && (
-                <section aria-label="Bungalow actual" className="rounded-lg border bg-card p-3">
+              {elegirUbicacion && (
+                <section aria-label="Dónde van" className="rounded-lg border bg-card p-3">
                   <Label className="flex items-center gap-1.5 text-sm text-muted-foreground">
                     <BedDouble className="h-4 w-4" />
-                    Bungalow actual: cada DNI que escanees va aquí
+                    Dónde van: cada DNI que escanees va aquí
                   </Label>
                   <Select
-                    value={bungalowActual ?? "ninguno"}
+                    value={ubicacionActual}
                     onValueChange={(v) => {
-                      setBungalowActual(v === "ninguno" ? null : v);
+                      setUbicacionActual(v);
                       window.setTimeout(focusScan, 0);
                     }}
                   >
                     <SelectTrigger
                       className={cn(
                         "mt-1.5 h-11 border-2 text-base font-semibold",
-                        bungalowActual ? "border-primary" : "border-dashed text-muted-foreground"
+                        ubicacionActual !== UBICACION_GENERAL
+                          ? "border-primary"
+                          : "border-dashed text-muted-foreground"
                       )}
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ninguno">Sin bungalow (asignar después)</SelectItem>
-                      {bungalowsLista.map((b) => (
-                        <SelectItem key={b.id} value={b.id}>
-                          {b.nombre}
+                      <SelectItem value={UBICACION_GENERAL}>{NOMBRE_GENERAL}</SelectItem>
+                      {ubicacionesLista.map((u) => (
+                        <SelectItem key={u.valor} value={u.valor}>
+                          {u.nombre}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-                    {bungalowsLista.map((b) => (
-                      <span key={b.id} className="rounded-full bg-muted px-2 py-0.5">
-                        {b.nombre}: <span className="font-semibold tabular-nums">{ocupacion.get(b.id) ?? 0}</span>
-                      </span>
-                    ))}
-                    {(ocupacion.get(null) ?? 0) > 0 && (
+                    {(ocupacion.get(UBICACION_GENERAL) ?? 0) > 0 && (
                       <span className="rounded-full border border-dashed px-2 py-0.5 text-muted-foreground">
-                        Sin bungalow: <span className="font-semibold tabular-nums">{ocupacion.get(null)}</span>
+                        {NOMBRE_GENERAL}:{" "}
+                        <span className="font-semibold tabular-nums">{ocupacion.get(UBICACION_GENERAL)}</span>
                       </span>
                     )}
+                    {ubicacionesLista.map((u) => (
+                      <span key={u.valor} className="rounded-full bg-muted px-2 py-0.5">
+                        {u.nombre}: <span className="font-semibold tabular-nums">{ocupacion.get(u.valor) ?? 0}</span>
+                      </span>
+                    ))}
                   </div>
                 </section>
               )}
@@ -2321,8 +2350,8 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                   highlightId={lastAddedId}
                   onRemove={handleRemoveRecord}
                   padron={padronSet}
-                  bungalows={bungalowsLista}
-                  onBungalowChange={cambiarBungalow}
+                  ubicaciones={elegirUbicacion ? ubicacionesLista : undefined}
+                  onUbicacionChange={cambiarUbicacion}
                 />
               </div>
             </section>
@@ -2401,16 +2430,17 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                     .filter(Boolean)
                     .join(" · ");
                   const checkoutPasado = !!list.checkout_at && new Date(list.checkout_at) <= new Date();
-                  const bungalowsDeLista = bungalowsParaLista(
+                  const ubicacionesDeLista = ubicacionesParaLista(
                     list.lugar_id,
                     list.reserva,
-                    (list.scanned_records || []).map((r: Record) => r.bungalow_id)
+                    list.scanned_records || []
                   );
+                  // Dónde se queda cada uno (para los movimientos de la Puerta)
                   const bungalowDeLista = new Map<string, string>(
                     (list.scanned_records || [])
                       .map((r: Record) => [
                         r.dni_number,
-                        bungalows.find((b) => b.id === r.bungalow_id)?.nombre,
+                        ubicacionesDeLista.find((u) => u.valor === valorUbicacion(r))?.nombre,
                       ])
                       .filter((x: [string, string | undefined]) => !!x[1])
                   );
@@ -2509,8 +2539,8 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                             records={list.scanned_records || []}
                             emptyText="Esta lista no tiene registros"
                             padron={dnis}
-                            bungalows={bungalowsDeLista}
-                            onBungalowChange={etapa === "finalizada" ? undefined : cambiarBungalow}
+                            ubicaciones={ubicacionesDeLista.length > 1 ? ubicacionesDeLista : undefined}
+                            onUbicacionChange={etapa === "finalizada" ? undefined : cambiarUbicacion}
                           />
                         </div>
                       </CollapsibleContent>

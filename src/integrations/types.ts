@@ -477,6 +477,7 @@ export type Database = {
         Row: {
           anexo: boolean
           bungalow_id: string | null
+          lugar_id: string | null
           dni_number: string
           fuente: string | null
           full_name: string
@@ -488,6 +489,7 @@ export type Database = {
         Insert: {
           anexo?: boolean
           bungalow_id?: string | null
+          lugar_id?: string | null
           dni_number: string
           fuente?: string | null
           full_name: string
@@ -499,6 +501,7 @@ export type Database = {
         Update: {
           anexo?: boolean
           bungalow_id?: string | null
+          lugar_id?: string | null
           dni_number?: string
           fuente?: string | null
           full_name?: string

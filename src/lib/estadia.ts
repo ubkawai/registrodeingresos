@@ -294,3 +294,21 @@ export const salidasConReingreso = (movs: Movimiento[]): Salida[] => {
   }
   return res;
 };
+
+// ================== Ubicación de cada acampante ==================
+// Dentro de lo que ocupa su grupo, cada acampante va a un bungalow, a un lugar
+// entero sin bungalows (p. ej. Casa Grande) o a la lista general.
+export const UBICACION_GENERAL = "general";
+export const NOMBRE_GENERAL = "Lista general";
+
+export type Ubicacion = { valor: string; nombre: string };
+
+export const valorUbicacion = (r: { bungalow_id?: string | null; lugar_id?: string | null }) =>
+  r.bungalow_id ? `b:${r.bungalow_id}` : r.lugar_id ? `l:${r.lugar_id}` : UBICACION_GENERAL;
+
+export const desdeUbicacion = (valor: string): { bungalow_id: string | null; lugar_id: string | null } =>
+  valor.startsWith("b:")
+    ? { bungalow_id: valor.slice(2), lugar_id: null }
+    : valor.startsWith("l:")
+      ? { bungalow_id: null, lugar_id: valor.slice(2) }
+      : { bungalow_id: null, lugar_id: null };

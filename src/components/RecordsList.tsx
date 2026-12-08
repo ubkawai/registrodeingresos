@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { CircleCheck, CircleX, ScanBarcode, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { NOMBRE_GENERAL, UBICACION_GENERAL, valorUbicacion, type Ubicacion } from "@/lib/estadia";
 
 interface Record {
   id: string;
@@ -10,6 +11,7 @@ interface Record {
   scanned_at: string;
   fuente?: "bd" | "api";
   bungalow_id?: string | null;
+  lugar_id?: string | null;
   // Pasó el cupo de la reserva: va en la lista anexa
   anexo?: boolean;
 }
@@ -23,9 +25,10 @@ interface RecordsListProps {
   emptyText?: string;
   // DNIs de la lista de invitados: check verde si está, X roja si no
   padron?: Set<string> | null;
-  // Bungalows del lugar de la lista: se muestra y se puede cambiar el de cada uno
-  bungalows?: { id: string; nombre: string }[];
-  onBungalowChange?: (recordId: string, bungalowId: string | null) => void;
+  // Dónde puede quedarse cada uno (bungalows o lugares del grupo, además de la
+  // lista general): se muestra y se puede cambiar
+  ubicaciones?: Ubicacion[];
+  onUbicacionChange?: (recordId: string, valor: string) => void;
 }
 
 export const RecordsList = ({
@@ -34,8 +37,8 @@ export const RecordsList = ({
   highlightId,
   onRemove,
   padron,
-  bungalows,
-  onBungalowChange,
+  ubicaciones,
+  onUbicacionChange,
   emptyText = "Escanea un DNI y la persona aparecerá aquí con la hora de llegada.",
 }: RecordsListProps) => {
   if (records.length === 0) {
@@ -128,31 +131,32 @@ export const RecordsList = ({
               </p>
             </div>
 
-            {bungalows && bungalows.length > 0 && (
-              onBungalowChange ? (
+            {ubicaciones && ubicaciones.length > 0 && (() => {
+              const valor = valorUbicacion(r);
+              return onUbicacionChange ? (
                 <select
-                  value={r.bungalow_id ?? ""}
-                  onChange={(e) => onBungalowChange(r.id, e.target.value || null)}
+                  value={valor}
+                  onChange={(e) => onUbicacionChange(r.id, e.target.value)}
                   className={cn(
                     "h-8 max-w-[9.5rem] shrink-0 truncate rounded-md border bg-card px-1.5 text-xs",
-                    !r.bungalow_id && "border-dashed text-muted-foreground"
+                    valor === UBICACION_GENERAL && "border-dashed text-muted-foreground"
                   )}
-                  aria-label={`Bungalow de ${r.full_name}`}
-                  title="Bungalow"
+                  aria-label={`Dónde se queda ${r.full_name}`}
+                  title="Dónde se queda"
                 >
-                  <option value="">Sin bungalow</option>
-                  {bungalows.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.nombre}
+                  <option value={UBICACION_GENERAL}>{NOMBRE_GENERAL}</option>
+                  {ubicaciones.map((u) => (
+                    <option key={u.valor} value={u.valor}>
+                      {u.nombre}
                     </option>
                   ))}
                 </select>
               ) : (
                 <span className="max-w-[9.5rem] shrink-0 truncate text-xs text-muted-foreground">
-                  {bungalows.find((b) => b.id === r.bungalow_id)?.nombre ?? "Sin bungalow"}
+                  {ubicaciones.find((u) => u.valor === valor)?.nombre ?? NOMBRE_GENERAL}
                 </span>
-              )
-            )}
+              );
+            })()}
 
             <time
               className="shrink-0 text-sm tabular-nums text-muted-foreground"
