@@ -94,6 +94,8 @@ import {
   cargarReservas,
   destinoDeReserva,
   fechaCorta,
+  tituloReserva,
+  contactoReserva,
   type ReservaLista,
   type ReservaSheet,
 } from "@/lib/reservas";
@@ -1084,7 +1086,8 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     sinReservaRef.current = false;
 
     const titulo = listTitleRef.current.trim();
-    const nuevoTitulo = !titulo || titulo === defaultTitle() ? r.cliente : null;
+    // Título: la institución si la tiene; si no, el nombre del contacto
+    const nuevoTitulo = !titulo || titulo === defaultTitle() ? tituloReserva(r) : null;
     if (nuevoTitulo) {
       setListTitle(nuevoTitulo);
       listTitleRef.current = nuevoTitulo;
@@ -1118,7 +1121,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     }
 
     toast.success(
-      `Reserva de ${r.cliente}: ${fechaCorta(r.ingreso)}` +
+      `Reserva de ${tituloReserva(r)}: ${fechaCorta(r.ingreso)}` +
         (r.salida && r.salida !== r.ingreso ? ` al ${fechaCorta(r.salida)}` : "") +
         (r.asistentes ? ` · ${r.asistentes} asistentes` : "")
     );
@@ -1639,14 +1642,14 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                           className="rounded-md border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary hover:bg-muted/50"
                         >
                           <span className="flex items-baseline justify-between gap-2">
-                            <span className="font-semibold">{r.cliente}</span>
+                            <span className="font-semibold">{tituloReserva(r)}</span>
                             <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
                               {fechaCorta(r.ingreso)}
                               {r.salida && r.salida !== r.ingreso ? ` – ${fechaCorta(r.salida)}` : ""}
                             </span>
                           </span>
-                          {r.institucion && r.institucion !== r.cliente && (
-                            <span className="block text-sm text-muted-foreground">{r.institucion}</span>
+                          {contactoReserva(r) && (
+                            <span className="block text-sm text-muted-foreground">{contactoReserva(r)}</span>
                           )}
                           <span className="mt-0.5 block text-sm text-muted-foreground">
                             {[
@@ -1949,9 +1952,12 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                               Reserva del Sheet
                             </p>
-                            <p className="truncate font-semibold" title={r.cliente}>
-                              {r.cliente}
+                            <p className="truncate font-semibold" title={tituloReserva(r)}>
+                              {tituloReserva(r)}
                             </p>
+                            {contactoReserva(r) && (
+                              <p className="truncate text-sm">{contactoReserva(r)}</p>
+                            )}
                             <p className="text-sm text-muted-foreground">
                               {[
                                 r.sede,

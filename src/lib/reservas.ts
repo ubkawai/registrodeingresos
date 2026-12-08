@@ -140,4 +140,14 @@ export const destinoDeReserva = (
   };
 };
 
+// Título del grupo: la institución si la tiene; si no, el contacto
+export const tituloReserva = (r: { institucion: string; cliente: string }) =>
+  r.institucion.trim() || r.cliente;
+
+// Contacto, si es distinto del título (para mostrarlo debajo)
+export const contactoReserva = (r: { institucion: string; nombre: string; cliente: string }) => {
+  const contacto = r.nombre || r.cliente;
+  return contacto && contacto !== tituloReserva(r) ? contacto : "";
+};
+
 export const fechaCorta = (ymd: string) => (ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : "");
