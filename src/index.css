@@ -5,27 +5,26 @@
 /* Sistema de diseño "control de puerta": señalética de campamento.
    Pino como color de marca, fondo lona y colores de estado fuertes
    (verde = en la lista, rojo = fuera, ámbar = repetido) que se leen
-   de un vistazo, incluso al aire libre. Colores en HSL.
-   Versión neumórfica: fondo y superficies del mismo tono, con relieve. */
+   de un vistazo, incluso al aire libre. Colores en HSL. */
 
 @layer base {
   :root {
-    --background: 100 11% 90%; /* arcilla suave #E3E8E1: fondo y superficies del mismo tono */
+    --background: 90 17% 95%; /* lona #F2F4EF */
     --foreground: 144 18% 11%; /* tinta #17211B */
 
-    --card: 100 11% 90%;
+    --card: 80 23% 98.5%;
     --card-foreground: 144 18% 11%;
 
-    --popover: 100 11% 91%;
+    --popover: 0 0% 100%;
     --popover-foreground: 144 18% 11%;
 
     --primary: 155 41% 16%; /* pino #183A2C */
     --primary-foreground: 90 30% 97%;
 
-    --secondary: 100 10% 87%;
+    --secondary: 96 13% 90%;
     --secondary-foreground: 144 18% 11%;
 
-    --muted: 100 10% 86%;
+    --muted: 96 13% 90%;
     --muted-foreground: 138 6% 37%;
 
     --accent: 200 50% 35%; /* origen API */
@@ -34,8 +33,8 @@
     --destructive: 4 63% 47%; /* rojo alto #C8372D */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 100 10% 84%;
-    --input: 100 10% 82%;
+    --border: 96 12% 84%;
+    --input: 96 12% 80%;
     --ring: 155 41% 16%;
 
     --scanner-bg: 155 41% 8%;
@@ -43,11 +42,7 @@
     --success: 145 65% 33%; /* verde paso #1D8A4B */
     --warning: 42 90% 45%; /* ámbar #D99A0B */
 
-    --radius: 1rem;
-
-    /* Neumorfismo: luz arriba a la izquierda, sombra abajo a la derecha */
-    --neu-light: 0 0% 100%;
-    --neu-dark: 110 12% 70%;
+    --radius: 0.5rem;
 
     --sidebar-background: 0 0% 98%;
     --sidebar-foreground: 240 5.3% 26.1%;
@@ -60,13 +55,13 @@
   }
 
   .dark {
-    --background: 155 18% 13%;
+    --background: 155 30% 6%;
     --foreground: 90 20% 94%;
 
-    --card: 155 18% 13%;
+    --card: 155 25% 9%;
     --card-foreground: 90 20% 94%;
 
-    --popover: 155 18% 14%;
+    --popover: 155 25% 9%;
     --popover-foreground: 90 20% 94%;
 
     --primary: 145 45% 70%;
@@ -84,9 +79,7 @@
     --destructive: 4 70% 56%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 155 12% 17%;
-    --neu-light: 155 14% 19%;
-    --neu-dark: 155 25% 6%;
+    --border: 155 12% 18%;
     --input: 155 12% 22%;
     --ring: 145 45% 70%;
 
@@ -141,53 +134,6 @@
   .dni {
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.08em;
-  }
-}
-
-/* ================== Neumorfismo ==================
-   Las superficies salen del fondo con dos sombras (relieve) y los campos se
-   hunden en él (bajorrelieve). Los botones se hunden al pulsarlos. */
-@layer utilities {
-  .neu-raised {
-    box-shadow:
-      7px 7px 16px hsl(var(--neu-dark) / 0.75),
-      -7px -7px 16px hsl(var(--neu-light) / 0.95);
-  }
-  .neu-raised-sm {
-    box-shadow:
-      3px 3px 7px hsl(var(--neu-dark) / 0.75),
-      -3px -3px 7px hsl(var(--neu-light) / 0.95);
-  }
-  .neu-inset {
-    box-shadow:
-      inset 3px 3px 7px hsl(var(--neu-dark) / 0.75),
-      inset -3px -3px 7px hsl(var(--neu-light) / 0.95);
-  }
-}
-
-@layer components {
-  /* Tarjetas y paneles: en relieve, sin borde */
-  .bg-card,
-  [role="dialog"],
-  [role="alertdialog"],
-  [role="menu"],
-  [role="listbox"] {
-    border-color: transparent;
-    box-shadow:
-      7px 7px 16px hsl(var(--neu-dark) / 0.75),
-      -7px -7px 16px hsl(var(--neu-light) / 0.95);
-  }
-
-  /* Campos: hundidos (los que son texto sobre el título, transparentes, no) */
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.bg-transparent),
-  textarea:not(.bg-transparent),
-  select:not(.bg-transparent),
-  button[role="combobox"]:not(.bg-transparent) {
-    border-color: transparent;
-    background-color: hsl(var(--background));
-    box-shadow:
-      inset 3px 3px 7px hsl(var(--neu-dark) / 0.75),
-      inset -3px -3px 7px hsl(var(--neu-light) / 0.95);
   }
 }
 
