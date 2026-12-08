@@ -21,7 +21,12 @@ export type ReservaSheet = {
 
 // Lo que se guarda en la lista (scan_lists.reserva) al vincularla
 export type ReservaLista = ReservaSheet & {
-  bungalow_ids: string[]; // bungalows de Eventos de la reserva (vacío = todos los del lugar)
+  // Lugares de Eventos que ocupa la reserva; el primero es el de la lista
+  // (scan_lists.lugar_id). Las listas vinculadas antes no lo tienen.
+  lugar_ids?: string[];
+  // Bungalows de la reserva en los lugares que no se ocupan enteros (un lugar
+  // sin bungalows aquí se ocupa completo)
+  bungalow_ids: string[];
   sin_ubicar: string[]; // alojamientos del Sheet que no se encontraron en Eventos
 };
 
@@ -80,7 +85,13 @@ export const destinoDeReserva = (
   centros: Centro[],
   lugares: Lugar[],
   bungalows: Bungalow[]
-): { centro_id: string | null; lugar_id: string | null; bungalow_ids: string[]; sin_ubicar: string[] } => {
+): {
+  centro_id: string | null;
+  lugar_id: string | null;
+  lugar_ids: string[];
+  bungalow_ids: string[];
+  sin_ubicar: string[];
+} => {
   const centro =
     centros.find((c) => compacto(c.nombre) === compacto(r.sede)) ??
     (r.sede ? centros.find((c) => coinciden(c.nombre, r.sede)) : undefined) ??
@@ -111,25 +122,20 @@ export const destinoDeReserva = (
     sin_ubicar.push(a);
   }
 
-  // El lugar con más alojamientos de la reserva
-  const lugar_id = [...votos.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  // Todos los lugares de la reserva; primero el que tiene más alojamientos,
+  // que es el lugar de la lista
+  const lugar_ids = [...votos.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  const lugar_id = lugar_ids[0] ?? null;
   const lugar = lugares.find((l) => l.id === lugar_id);
-  // Otros lugares de la reserva: se anotan para verlos en la lista
-  for (const [id] of votos) {
-    if (id !== lugar_id) {
-      const otro = lugares.find((l) => l.id === id);
-      if (otro) sin_ubicar.push(`${otro.nombre} (otro lugar)`);
-    }
-  }
 
   return {
     centro_id: centro?.id ?? lugar?.centro_id ?? null,
     lugar_id,
+    lugar_ids,
     // Lugar completo: todos sus bungalows; si no, solo los de la reserva
-    bungalow_ids:
-      lugar_id && !completos.has(lugar_id)
-        ? [...elegidos].filter((id) => bungalows.find((b) => b.id === id)?.lugar_id === lugar_id)
-        : [],
+    bungalow_ids: [...elegidos].filter(
+      (id) => !completos.has(bungalows.find((b) => b.id === id)?.lugar_id ?? "")
+    ),
     sin_ubicar,
   };
 };

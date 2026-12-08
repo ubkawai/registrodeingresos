@@ -297,16 +297,46 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     setReservaLista(r);
   };
 
-  // Bungalows del lugar de la lista en curso y cuántos hay en cada uno. Con
-  // reserva, solo los bungalows de la reserva (y los ya asignados).
-  const bungalowsLista = (() => {
-    const asignados = currentRecords.map((r) => r.bungalow_id);
-    const todos = bungalowsDe(lugarId, asignados);
-    const deReserva = reservaLista?.datos.bungalow_ids ?? [];
-    if (!deReserva.length) return todos;
-    const solo = todos.filter((b) => deReserva.includes(b.id) || asignados.includes(b.id));
-    return solo.length ? solo : todos;
-  })();
+  // Lugares de una lista: con reserva, todos los que ocupa (el de la lista
+  // primero); si se cambió el lugar a mano, solo ese
+  const lugaresDeLista = (lId: string | null | undefined, reserva: ReservaLista | null | undefined) => {
+    const ids = reserva?.lugar_ids ?? [];
+    return lId && ids.includes(lId) ? ids : lId ? [lId] : [];
+  };
+
+  // Bungalows de una lista: los de todos sus lugares. En un lugar que la
+  // reserva no ocupa entero, solo los de la reserva (y los ya asignados).
+  const bungalowsParaLista = (
+    lId: string | null | undefined,
+    reserva: ReservaLista | null | undefined,
+    asignados: (string | null | undefined)[]
+  ) => {
+    const deReserva = reserva?.bungalow_ids ?? [];
+    return lugaresDeLista(lId, reserva).flatMap((id) => {
+      const todos = bungalowsDe(id, asignados);
+      if (!todos.some((b) => deReserva.includes(b.id))) return todos;
+      return todos.filter((b) => deReserva.includes(b.id) || asignados.includes(b.id));
+    });
+  };
+
+  // Bungalows de la lista en curso y cuántos hay en cada uno
+  const bungalowsLista = bungalowsParaLista(
+    lugarId,
+    reservaLista?.datos,
+    currentRecords.map((r) => r.bungalow_id)
+  );
+  // Lo que alquila la reserva: el lugar entero ("Casa Grande") o, si solo son
+  // algunos bungalows, esos bungalows ("Playa Sur 5")
+  const etiquetasDestino = (lId: string | null | undefined, reserva: ReservaLista | null | undefined) => {
+    const deReserva = reserva?.bungalow_ids ?? [];
+    return lugaresDeLista(lId, reserva).flatMap((id) => {
+      const elegidos = bungalows.filter((b) => b.lugar_id === id && deReserva.includes(b.id));
+      return elegidos.length
+        ? elegidos.map((b) => ({ id: b.id, nombre: b.nombre }))
+        : [{ id, nombre: nombreDestino(null, id) }];
+    });
+  };
+  const lugaresReserva = reservaLista ? etiquetasDestino(lugarId, reservaLista.datos) : [];
   const ocupacion = useMemo(() => {
     const m = new Map<string | null, number>();
     for (const r of currentRecords) m.set(r.bungalow_id ?? null, (m.get(r.bungalow_id ?? null) ?? 0) + 1);
@@ -1017,7 +1047,12 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     const elegida: ReservaElegida = {
       id: r.id,
       cupo: r.asistentes,
-      datos: { ...r, bungalow_ids: destino.bungalow_ids, sin_ubicar: destino.sin_ubicar },
+      datos: {
+        ...r,
+        lugar_ids: destino.lugar_ids,
+        bungalow_ids: destino.bungalow_ids,
+        sin_ubicar: destino.sin_ubicar,
+      },
     };
     fijarReserva(elegida);
     sinReservaRef.current = false;
@@ -2121,7 +2156,20 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                             ))}
                         </SelectContent>
                       </Select>
-                      {centroId && (lugaresDe(centroId).length > 0 || lugarId) && (
+                      {lugaresReserva.length > 0 ? (
+                        // Lugares de la reserva: etiquetas, no se eligen a mano
+                        <div className="flex flex-wrap items-center gap-1.5" title="Lugares de la reserva">
+                          <MapPin className="h-4 w-4 shrink-0 text-primary" />
+                          {lugaresReserva.map((e) => (
+                            <span
+                              key={e.id}
+                              className="inline-flex h-6 items-center rounded-full border border-primary/30 bg-primary/10 px-2.5 text-sm font-medium"
+                            >
+                              {e.nombre}
+                            </span>
+                          ))}
+                        </div>
+                      ) : centroId && (lugaresDe(centroId).length > 0 || lugarId) && (
                         <Select value={lugarId ?? undefined} onValueChange={cambiarLugar}>
                           <SelectTrigger
                             className="h-8 w-auto max-w-full gap-1.5 border-0 bg-transparent px-0 text-sm font-medium shadow-none focus:ring-0 focus:ring-offset-0 [&>span]:truncate"
@@ -2158,6 +2206,8 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                     <CalendarDays
                       className={cn("h-4 w-4 shrink-0", horario.modalidad ? "text-primary" : "text-muted-foreground")}
                     />
+                    {/* Con reserva la modalidad sale de sus fechas: solo se ven las fechas */}
+                    {!(reservaLista && horario.modalidad) && (
                     <select
                       value={horario.modalidad ?? ""}
                       onChange={(e) =>
@@ -2173,6 +2223,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                       <option value="estadia">Estadía (17:00 → 15:00)</option>
                       <option value="full_day">Full day (09:00 → 17:00)</option>
                     </select>
+                    )}
                     {horario.modalidad && (
                       <>
                         <input
@@ -2340,10 +2391,19 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                     : 0;
                   const etapa = etapaLista(list);
                   const centroLista = centros.find((c) => c.id === list.centro_id) ?? null;
-                  const destino = nombreDestino(list.centro_id, list.lugar_id);
+                  const destino = [
+                    nombreDestino(list.centro_id, null),
+                    etiquetasDestino(list.lugar_id, list.reserva)
+                      .map((e) => e.nombre)
+                      .filter(Boolean)
+                      .join(", "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   const checkoutPasado = !!list.checkout_at && new Date(list.checkout_at) <= new Date();
-                  const bungalowsDeLista = bungalowsDe(
+                  const bungalowsDeLista = bungalowsParaLista(
                     list.lugar_id,
+                    list.reserva,
                     (list.scanned_records || []).map((r: Record) => r.bungalow_id)
                   );
                   const bungalowDeLista = new Map<string, string>(
