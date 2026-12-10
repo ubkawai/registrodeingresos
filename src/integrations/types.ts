@@ -86,6 +86,9 @@ export type Database = {
           refrigerio_min: number
           reingreso: boolean
           descanso_trabajado: string | null
+          descanso_cambiado_at: string | null
+          descanso_cambiado_por: string | null
+          descanso_cambio_motivo: string | null
           tolerancia_min: number
           turno_id: string | null
           turno_nombre: string | null
@@ -101,6 +104,9 @@ export type Database = {
           refrigerio_min?: number
           reingreso?: boolean
           descanso_trabajado?: string | null
+          descanso_cambiado_at?: string | null
+          descanso_cambiado_por?: string | null
+          descanso_cambio_motivo?: string | null
           tolerancia_min?: number
           turno_id?: string | null
           turno_nombre?: string | null
@@ -116,6 +122,9 @@ export type Database = {
           refrigerio_min?: number
           reingreso?: boolean
           descanso_trabajado?: string | null
+          descanso_cambiado_at?: string | null
+          descanso_cambiado_por?: string | null
+          descanso_cambio_motivo?: string | null
           tolerancia_min?: number
           turno_id?: string | null
           turno_nombre?: string | null
@@ -612,6 +621,10 @@ export type Database = {
       anular_marca: {
         Args: { p_id: string; p_motivo: string }
         Returns: undefined
+      }
+      cambiar_descanso_trabajado: {
+        Args: { p_jornada: string; p_modo: string; p_motivo: string }
+        Returns: Database["public"]["Tables"]["jornadas"]["Row"]
       }
       confirmar_cambio_password: {
         Args: Record<PropertyKey, never>

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import {
+  ArrowLeftRight,
   Ban,
   FileDown,
   Loader2,
@@ -33,6 +34,7 @@ import { format, startOfMonth } from "date-fns";
 import { cn } from "@/lib/utils";
 import {
   JORNADA_SELECT,
+  MODO_DESCANSO,
   TIPO_LABEL,
   descargarCsv,
   duracion,
@@ -43,6 +45,7 @@ import {
   type Empleador,
   type Jornada,
   type Marca,
+  type ModoDescanso,
   type TipoMarca,
   type Trabajador,
 } from "@/lib/asistencia";
@@ -383,6 +386,7 @@ const DetalleJornada = ({
 }) => {
   const [anular, setAnular] = useState<Marca | null>(null);
   const [agregar, setAgregar] = useState(false);
+  const [cambiarA, setCambiarA] = useState<ModoDescanso | null>(null);
 
   if (!jornada) return null;
   const marcas = [...jornada.marcas].sort((a, b) => a.marcado_at.localeCompare(b.marcado_at));
@@ -390,7 +394,7 @@ const DetalleJornada = ({
 
   return (
     <>
-      <Dialog open={!!jornada && !anular && !agregar} onOpenChange={(o) => !o && onClose()}>
+      <Dialog open={!!jornada && !anular && !agregar && !cambiarA} onOpenChange={(o) => !o && onClose()}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{jornada.trabajadores?.nombre_completo}</DialogTitle>
@@ -439,6 +443,32 @@ const DetalleJornada = ({
             ))}
           </ul>
 
+          {(jornada.descanso_trabajado === "horas_extras" ||
+            jornada.descanso_trabajado === "cambio_descanso") && (() => {
+            const actual = jornada.descanso_trabajado as ModoDescanso;
+            const otro: ModoDescanso = actual === "horas_extras" ? "cambio_descanso" : "horas_extras";
+            return (
+              <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-muted-foreground">Trabajó en su día de descanso</p>
+                    <p className="font-medium">{MODO_DESCANSO[actual].titulo}</p>
+                  </div>
+                  <Button variant="outline" size="sm" className="h-8" onClick={() => setCambiarA(otro)}>
+                    <ArrowLeftRight className="mr-1.5 h-3.5 w-3.5" />
+                    Cambiar a {MODO_DESCANSO[otro].titulo.toLowerCase()}
+                  </Button>
+                </div>
+                {jornada.descanso_cambiado_at && (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    Corregido el {format(new Date(jornada.descanso_cambiado_at), "dd/MM/yyyy HH:mm")}:{" "}
+                    {jornada.descanso_cambio_motivo}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
           {r.observaciones.length > 0 && (
             <p className="text-sm text-muted-foreground">{r.observaciones.join(" · ")}</p>
           )}
@@ -451,6 +481,16 @@ const DetalleJornada = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <CambiarDescansoDialog
+        jornadaId={jornada.id}
+        modo={cambiarA}
+        onClose={() => setCambiarA(null)}
+        onDone={async () => {
+          setCambiarA(null);
+          await onChange();
+        }}
+      />
 
       <AnularDialog
         marca={anular}
@@ -474,6 +514,78 @@ const DetalleJornada = ({
         }}
       />
     </>
+  );
+};
+
+const CambiarDescansoDialog = ({
+  jornadaId,
+  modo,
+  onClose,
+  onDone,
+}: {
+  jornadaId: string;
+  modo: ModoDescanso | null;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) => {
+  const [motivo, setMotivo] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setMotivo(""), [modo]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modo) return;
+    setSaving(true);
+    const { error } = await supabase.rpc("cambiar_descanso_trabajado", {
+      p_jornada: jornadaId,
+      p_modo: modo,
+      p_motivo: motivo,
+    });
+    setSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(`Jornada cambiada a ${MODO_DESCANSO[modo].titulo.toLowerCase()}`);
+    await onDone();
+  };
+
+  return (
+    <Dialog open={!!modo} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Cambiar a {modo && MODO_DESCANSO[modo].titulo.toLowerCase()}</DialogTitle>
+            <DialogDescription>
+              {modo && MODO_DESCANSO[modo].detalle}. Las marcas no cambian; el cambio queda
+              registrado con tu usuario y el motivo.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="motivo-descanso">Motivo</Label>
+            <Textarea
+              id="motivo-descanso"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ej. el trabajador no eligió la opción al marcar"
+              minLength={5}
+              required
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Cambiar
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };
 
