@@ -43,12 +43,77 @@ import {
   CheckCircle2,
   Trash2,
   RefreshCw,
+  Copy,
+  Check,
 } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 
 type Role = "admin" | "usuario" | "rrhh" | "kiosko";
+
+// Contraseña temporal aleatoria y fácil de dictar: 3 grupos de 4 caracteres
+// (minúsculas y números, sin los que se confunden: l, 1, o, 0, i).
+const ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789";
+const generarContrasena = () => {
+  const n = new Uint32Array(12);
+  crypto.getRandomValues(n);
+  const c = Array.from(n, (x) => ALFABETO[x % ALFABETO.length]).join("");
+  return `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
+};
+
+const copiar = async (texto: string) => {
+  try {
+    await navigator.clipboard.writeText(texto);
+    toast.success("Copiado");
+  } catch {
+    toast.error("No se pudo copiar; selecciónalo y cópialo a mano");
+  }
+};
+
+// Campo de contraseña generada: se puede generar otra o copiarla
+const CampoContrasena = ({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+}) => (
+  <div className="flex gap-2">
+    <Input
+      id={id}
+      type="text"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      autoComplete="new-password"
+      minLength={6}
+      required
+      className="font-mono tracking-wide"
+    />
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      onClick={() => onChange(generarContrasena())}
+      title="Generar otra"
+      aria-label="Generar otra contraseña"
+    >
+      <RefreshCw className="h-4 w-4" />
+    </Button>
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      onClick={() => copiar(value)}
+      title="Copiar"
+      aria-label="Copiar contraseña"
+    >
+      <Copy className="h-4 w-4" />
+    </Button>
+  </div>
+);
 
 const ROLES: { value: Role; label: string; desc: string }[] = [
   { value: "usuario", label: "Eventos", desc: "Ingreso de acampantes, puerta y listas" },
@@ -134,7 +199,9 @@ export const AdminUsers = ({ currentUserId }: { currentUserId: string }) => {
   const [loadingList, setLoadingList] = useState(true);
 
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(generarContrasena);
+  // Datos de la última cuenta creada, para entregarlos a la persona
+  const [creada, setCreada] = useState<{ email: string; password: string } | null>(null);
   const [roles, setRoles] = useState<Role[]>(["usuario"]);
   const [rolesUser, setRolesUser] = useState<AppUser | null>(null);
   const [rolesEdit, setRolesEdit] = useState<Role[]>([]);
@@ -201,8 +268,9 @@ export const AdminUsers = ({ currentUserId }: { currentUserId: string }) => {
         if (error) toast.error("La cuenta se creó, pero no se guardaron todos los roles: " + error.message);
       }
       toast.success(`Cuenta creada: ${email}`);
+      setCreada({ email: email.trim().toLowerCase(), password });
       setEmail("");
-      setPassword("");
+      setPassword(generarContrasena());
       setRoles(["usuario"]);
       await loadUsers();
     } catch (e: any) {
@@ -276,18 +344,9 @@ export const AdminUsers = ({ currentUserId }: { currentUserId: string }) => {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-password">Contraseña temporal</Label>
-              <Input
-                id="new-password"
-                type="text"
-                placeholder="Mínimo 6 caracteres"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                minLength={6}
-                required
-              />
+              <CampoContrasena id="new-password" value={password} onChange={setPassword} />
               <p className="text-xs text-muted-foreground">
-                Se le pedirá cambiarla la primera vez que inicie sesión.
+                Se genera sola. Se le pedirá cambiarla la primera vez que inicie sesión.
               </p>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
@@ -305,6 +364,36 @@ export const AdminUsers = ({ currentUserId }: { currentUserId: string }) => {
               </Button>
             </div>
           </form>
+          {creada && (
+            <div className="mt-4 rounded-lg border border-success/40 bg-success/[0.06] p-3">
+              <p className="flex items-center gap-2 text-sm font-semibold">
+                <Check className="h-4 w-4 text-success" />
+                Cuenta creada. Entrega estos datos a la persona:
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+                <span>
+                  Correo: <b className="font-medium">{creada.email}</b>
+                </span>
+                <span>
+                  Contraseña: <b className="font-mono font-medium tracking-wide">{creada.password}</b>
+                </span>
+              </div>
+              <div className="mt-3 flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => copiar(`Correo: ${creada.email}\nContraseña temporal: ${creada.password}`)}
+                >
+                  <Copy className="mr-2 h-4 w-4" />
+                  Copiar datos
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setCreada(null)}>
+                  Listo
+                </Button>
+              </div>
+            </div>
+          )}
           <p className="mt-3 text-xs text-muted-foreground">
             Entrega el correo y la contraseña a la persona. Puede ingresar de
             inmediato, sin confirmar su correo.
@@ -405,7 +494,12 @@ export const AdminUsers = ({ currentUserId }: { currentUserId: string }) => {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => setPwdUser(u)}>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setNewPwd(generarContrasena());
+                              setPwdUser(u);
+                            }}
+                          >
                             <KeyRound className="mr-2 h-4 w-4" />
                             Cambiar contraseña
                           </DropdownMenuItem>
@@ -496,18 +590,9 @@ export const AdminUsers = ({ currentUserId }: { currentUserId: string }) => {
             <p className="text-sm text-muted-foreground">{pwdUser?.email}</p>
             <div className="space-y-1.5">
               <Label htmlFor="reset-password">Nueva contraseña</Label>
-              <Input
-                id="reset-password"
-                type="text"
-                value={newPwd}
-                onChange={(e) => setNewPwd(e.target.value)}
-                minLength={6}
-                autoComplete="new-password"
-                required
-                autoFocus
-              />
+              <CampoContrasena id="reset-password" value={newPwd} onChange={setNewPwd} />
               <p className="text-xs text-muted-foreground">
-                Deberá cambiarla al volver a iniciar sesión.
+                Se genera sola; cópiala antes de guardar. Deberá cambiarla al volver a iniciar sesión.
               </p>
             </div>
             <DialogFooter>

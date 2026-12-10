@@ -3,7 +3,6 @@ import { supabase } from "@/integrations/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -19,29 +18,39 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import {
-  Ban,
-  CheckCircle2,
-  FileUp,
-  Loader2,
-  MoreVertical,
-  Pencil,
-  Search,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Clock, IdCard, Loader2, Table2 } from "lucide-react";
 import { lookupDni } from "@/lib/dni";
 import { parsePadronFile, type PersonaPadron } from "@/lib/padron";
 import { turnoHorario, type Trabajador, type Turno } from "@/lib/asistencia";
+
+import { VistaTabla } from "./trabajadores/VistaTabla";
+import { VistaTurnos } from "./trabajadores/VistaTurnos";
+import { VistaFotocheck } from "./trabajadores/VistaFotocheck";
+
+// Formas de ver la lista; cada usuario elige la suya (se recuerda)
+const VISTAS = [
+  { id: "tabla", nombre: "Tabla", icono: Table2, Vista: VistaTabla },
+  { id: "turnos", nombre: "Por turno", icono: Clock, Vista: VistaTurnos },
+  { id: "fotocheck", nombre: "Fotochecks", icono: IdCard, Vista: VistaFotocheck },
+] as const;
+type VistaId = (typeof VISTAS)[number]["id"];
+const CLAVE_VISTA = "trabajadores-diseno";
+
+// Áreas del personal, todas al mismo nivel. "Operario" es un cargo, no un área.
+const AREAS = ["Dirección", "Administración", "Recepción", "Cocina", "Limpieza", "Mantenimiento", "Vigilancia"] as const;
+type Area = (typeof AREAS)[number];
+const SIN_AREA = "sin-area";
+const CARGOS_SUGERIDOS: Record<Area, string[]> = {
+  Dirección: ["Encargado(a) del centro"],
+  Administración: ["Administrador(a)", "Contador", "Asistente administrativo"],
+  Recepción: ["Recepcionista", "Encargado de reservas"],
+  Cocina: ["Cocinero", "Ayudante de cocina"],
+  Limpieza: ["Jefe(a) de limpieza", "Operario de limpieza", "Lavandería"],
+  Mantenimiento: ["Técnico de mantenimiento", "Operario de mantenimiento", "Jardinero"],
+  Vigilancia: ["Vigilante"],
+};
 
 const SIN_TURNO = "sin-turno";
 const MENSUAL = "horario-mensual";
@@ -61,6 +70,14 @@ export const Trabajadores = ({ turnos }: { turnos: Turno[] }) => {
   const [importando, setImportando] = useState<PersonaPadron[] | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [vista, setVista] = useState<VistaId>(() => {
+    const v = localStorage.getItem(CLAVE_VISTA);
+    return VISTAS.some((x) => x.id === v) ? (v as VistaId) : "tabla";
+  });
+  const elegirVista = (v: VistaId) => {
+    setVista(v);
+    localStorage.setItem(CLAVE_VISTA, v);
+  };
 
   const turnoPorId = useMemo(() => new Map(turnos.map((t) => [t.id, t])), [turnos]);
 
@@ -80,7 +97,8 @@ export const Trabajadores = ({ turnos }: { turnos: Turno[] }) => {
 
   const filtrados = useMemo(() => {
     const q = buscar.trim().toLowerCase();
-    return lista.filter(
+    return lista
+      .filter(
       (w) =>
         (verInactivos || w.activo) &&
         (!q ||
@@ -88,7 +106,8 @@ export const Trabajadores = ({ turnos }: { turnos: Turno[] }) => {
           w.nombre_completo.toLowerCase().includes(q) ||
           w.cargo?.toLowerCase().includes(q) ||
           w.area?.toLowerCase().includes(q))
-    );
+      )
+      .sort((a, b) => (b.es_responsable ? 1 : 0) - (a.es_responsable ? 1 : 0));
   }, [lista, buscar, verInactivos]);
 
   const toggleActivo = async (w: Trabajador) => {
@@ -138,141 +157,57 @@ export const Trabajadores = ({ turnos }: { turnos: Turno[] }) => {
     }
   };
 
+  const Vista = VISTAS.find((v) => v.id === vista)?.Vista ?? VistaTabla;
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-sign text-3xl font-bold">Trabajadores</h1>
-          <p className="text-sm text-muted-foreground">
-            Solo los DNI registrados aquí pueden marcar asistencia
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".xlsx,.csv,.txt,.pdf"
-            className="hidden"
-            onChange={handleFile}
-          />
-          <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={leyendo}>
-            {leyendo ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <FileUp className="mr-2 h-4 w-4" />
-            )}
-            Importar Excel
-          </Button>
-          <Button onClick={() => setEditando("nuevo")}>
-            <UserPlus className="mr-2 h-4 w-4" />
-            Agregar
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <input ref={fileRef} type="file" accept=".xlsx,.csv,.txt,.pdf" className="hidden" onChange={handleFile} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre, DNI, cargo o área"
-            value={buscar}
-            onChange={(e) => setBuscar(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={verInactivos}
-            onChange={(e) => setVerInactivos(e.target.checked)}
-          />
-          Mostrar inactivos
-        </label>
-      </div>
-
-      <div className="overflow-hidden rounded-lg border bg-card">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" />
-            Cargando…
-          </div>
-        ) : filtrados.length === 0 ? (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            {lista.length === 0
-              ? "Aún no hay trabajadores. Agrégalos uno por uno o importa un Excel con DNI y nombre."
-              : "Ningún trabajador coincide"}
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {filtrados.map((w) => {
-              const t = w.turno_id ? turnoPorId.get(w.turno_id) : undefined;
+      <Vista
+        selectorVista={
+          <div
+            role="radiogroup"
+            aria-label="Ver como"
+            className="flex shrink-0 items-center rounded-md border bg-card p-0.5"
+          >
+            {VISTAS.map((v) => {
+              const Icono = v.icono;
+              const activa = vista === v.id;
               return (
-                <li key={w.dni} className="flex items-center gap-3 px-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={cn(
-                        "truncate font-semibold",
-                        !w.activo && "text-muted-foreground line-through"
-                      )}
-                    >
-                      {w.nombre_completo}
-                    </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                      <span className="dni">{w.dni}</span>
-                      {(w.cargo || w.area) && (
-                        <span>· {[w.cargo, w.area].filter(Boolean).join(" · ")}</span>
-                      )}
-                    </p>
-                  </div>
-                  <div className="hidden text-right text-sm sm:block">
-                    {w.horario_mensual ? (
-                      <Badge variant="outline">Horario mensual</Badge>
-                    ) : t ? (
-                      <>
-                        <p className="font-medium">{t.nombre}</p>
-                        <p className="tabular-nums text-muted-foreground">{turnoHorario(t)}</p>
-                      </>
-                    ) : (
-                      <Badge variant="outline" className="border-warning/40 text-warning">
-                        Sin turno
-                      </Badge>
-                    )}
-                  </div>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" aria-label={`Acciones para ${w.nombre_completo}`}>
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => setEditando(w)}>
-                        <Pencil className="mr-2 h-4 w-4" />
-                        Editar
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => toggleActivo(w)}>
-                        {w.activo ? (
-                          <Ban className="mr-2 h-4 w-4" />
-                        ) : (
-                          <CheckCircle2 className="mr-2 h-4 w-4" />
-                        )}
-                        {w.activo ? "Desactivar (cese)" : "Activar"}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onSelect={() => eliminar(w)}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Eliminar
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </li>
+                <button
+                  key={v.id}
+                  role="radio"
+                  aria-checked={activa}
+                  title={v.nombre}
+                  onClick={() => elegirVista(v.id)}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded px-2.5 py-1.5 text-sm font-medium transition-colors",
+                    activa ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Icono className="h-4 w-4" />
+                  <span className="max-sm:sr-only">{v.nombre}</span>
+                </button>
               );
             })}
-          </ul>
-        )}
-      </div>
+          </div>
+        }
+        lista={lista}
+        filtrados={filtrados}
+        loading={loading}
+        buscar={buscar}
+        setBuscar={setBuscar}
+        verInactivos={verInactivos}
+        setVerInactivos={setVerInactivos}
+        turnos={turnos}
+        turnoPorId={turnoPorId}
+        leyendo={leyendo}
+        onImportar={() => fileRef.current?.click()}
+        onAgregar={() => setEditando("nuevo")}
+        onEditar={setEditando}
+        onToggleActivo={toggleActivo}
+        onEliminar={eliminar}
+      />
 
       <TrabajadorDialog
         trabajador={editando}
@@ -341,6 +276,7 @@ const TrabajadorDialog = ({
   const [nombre, setNombre] = useState("");
   const [cargo, setCargo] = useState("");
   const [area, setArea] = useState("");
+  const [responsable, setResponsable] = useState(false);
   const [turnoId, setTurnoId] = useState(SIN_TURNO);
   const [buscando, setBuscando] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -352,6 +288,7 @@ const TrabajadorDialog = ({
     setNombre(w?.nombre_completo ?? "");
     setCargo(w?.cargo ?? "");
     setArea(w?.area ?? "");
+    setResponsable(w?.es_responsable ?? false);
     setTurnoId(w?.horario_mensual ? MENSUAL : (w?.turno_id ?? SIN_TURNO));
   }, [trabajador]);
 
@@ -378,6 +315,7 @@ const TrabajadorDialog = ({
       nombre_completo: nombre.trim(),
       cargo: cargo.trim() || null,
       area: area.trim() || null,
+      es_responsable: responsable,
       ...turnoFila(turnoId),
     };
     const { error } = nuevo
@@ -427,14 +365,55 @@ const TrabajadorDialog = ({
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="w-cargo">Cargo</Label>
-              <Input id="w-cargo" value={cargo} onChange={(e) => setCargo(e.target.value)} placeholder="Ej. Vigilante" />
+              <Label htmlFor="w-area">Área</Label>
+              <Select value={area || SIN_AREA} onValueChange={(v) => setArea(v === SIN_AREA ? "" : v)}>
+                <SelectTrigger id="w-area">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SIN_AREA}>Sin área</SelectItem>
+                  {AREAS.map((a) => (
+                    <SelectItem key={a} value={a}>
+                      {a}
+                    </SelectItem>
+                  ))}
+                  {/* Un área antigua que no está en la lista se conserva */}
+                  {area && !AREAS.includes(area as Area) && (
+                    <SelectItem value={area}>{area} (anterior)</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="w-area">Área</Label>
-              <Input id="w-area" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Ej. Seguridad" />
+              <Label htmlFor="w-cargo">Cargo</Label>
+              <Input
+                id="w-cargo"
+                value={cargo}
+                onChange={(e) => setCargo(e.target.value)}
+                placeholder={`Ej. ${(CARGOS_SUGERIDOS[area as Area] ?? ["Vigilante"])[0]}`}
+                list="w-cargos"
+              />
+              <datalist id="w-cargos">
+                {(CARGOS_SUGERIDOS[area as Area] ?? Object.values(CARGOS_SUGERIDOS).flat()).map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </div>
           </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-md border p-3">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+              checked={responsable}
+              onChange={(e) => setResponsable(e.target.checked)}
+            />
+            <span>
+              <span className="block text-sm font-medium">Responsable de área</span>
+              <span className="block text-xs text-muted-foreground">
+                Jefe(a) o encargado(a). Se destaca en la lista y aparece primero.
+              </span>
+            </span>
+          </label>
           <div className="space-y-1.5">
             <Label>Turno</Label>
             <TurnoSelect turnos={turnos} value={turnoId} onChange={setTurnoId} />

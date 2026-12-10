@@ -534,6 +534,7 @@ export type Database = {
           cargo: string | null
           created_at: string
           dni: string
+          es_responsable: boolean
           horario_mensual: boolean
           nombre_completo: string
           turno_id: string | null
@@ -545,6 +546,7 @@ export type Database = {
           cargo?: string | null
           created_at?: string
           dni: string
+          es_responsable?: boolean
           horario_mensual?: boolean
           nombre_completo: string
           turno_id?: string | null
@@ -556,6 +558,7 @@ export type Database = {
           cargo?: string | null
           created_at?: string
           dni?: string
+          es_responsable?: boolean
           horario_mensual?: boolean
           nombre_completo?: string
           turno_id?: string | null

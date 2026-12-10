@@ -3,44 +3,46 @@
 @tailwind utilities;
 
 /* Sistema de diseño "control de puerta": señalética de campamento.
-   Pino como color de marca, fondo lona y colores de estado fuertes
-   (verde = en la lista, rojo = fuera, ámbar = repetido) que se leen
-   de un vistazo, incluso al aire libre. Colores en HSL. */
+   Paleta Turquesa: verde azulado de mar como color de marca, azul para lo
+   secundario y colores de estado fuertes (verde = dentro, ámbar = aviso,
+   rojo = fuera o tarde) que se leen de un vistazo, incluso al aire libre.
+   Validada: contraste WCAG AA y estados distinguibles con daltonismo.
+   Colores en HSL. */
 
 @layer base {
   :root {
-    --background: 90 17% 95%; /* lona #F2F4EF */
-    --foreground: 144 18% 11%; /* tinta #17211B */
+    --background: 185 20% 95.5%;
+    --foreground: 195 35% 11%;
 
-    --card: 80 23% 98.5%;
-    --card-foreground: 144 18% 11%;
+    --card: 185 25% 99%;
+    --card-foreground: 195 35% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 144 18% 11%;
+    --popover-foreground: 195 35% 11%;
 
-    --primary: 155 41% 16%; /* pino #183A2C */
-    --primary-foreground: 90 30% 97%;
+    --primary: 188 64% 23%;
+    --primary-foreground: 185 40% 97%;
 
-    --secondary: 96 13% 90%;
-    --secondary-foreground: 144 18% 11%;
+    --secondary: 188 16% 89%;
+    --secondary-foreground: 195 35% 11%;
 
-    --muted: 96 13% 90%;
-    --muted-foreground: 138 6% 37%;
+    --muted: 188 16% 89%;
+    --muted-foreground: 195 10% 37%;
 
-    --accent: 200 50% 35%; /* origen API */
+    --accent: 212 82% 42%;
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 4 63% 47%; /* rojo alto #C8372D */
+    --destructive: 2 74% 50%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 96 12% 84%;
-    --input: 96 12% 80%;
-    --ring: 155 41% 16%;
+    --border: 188 14% 83%;
+    --input: 190 10% 54%;
+    --ring: 188 64% 23%;
 
-    --scanner-bg: 155 41% 8%;
+    --scanner-bg: 195 40% 8%;
     --scanner-overlay: 145 65% 40%;
-    --success: 145 65% 33%; /* verde paso #1D8A4B */
-    --warning: 42 90% 45%; /* ámbar #D99A0B */
+    --success: 152 64% 29%;
+    --warning: 40 92% 46%;
 
     --radius: 0.5rem;
 
@@ -95,6 +97,33 @@
     --sidebar-accent-foreground: 240 4.8% 95.9%;
     --sidebar-border: 240 3.7% 15.9%;
     --sidebar-ring: 217.2 91.2% 59.8%;
+  }
+}
+
+/* Paleta Pino (la anterior), guardada. Para volver a usarla, agregar
+   data-paleta="pino" a la etiqueta <html> de index.html. */
+@layer base {
+  :root[data-paleta="pino"] {
+    --background: 90 17% 95%;
+    --foreground: 144 18% 11%;
+    --card: 80 23% 98.5%;
+    --card-foreground: 144 18% 11%;
+    --popover-foreground: 144 18% 11%;
+    --primary: 155 41% 16%;
+    --primary-foreground: 90 30% 97%;
+    --secondary: 96 13% 90%;
+    --secondary-foreground: 144 18% 11%;
+    --muted: 96 13% 90%;
+    --muted-foreground: 138 6% 37%;
+    --accent: 204 72% 38%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 2 74% 50%;
+    --border: 96 12% 84%;
+    --input: 96 8% 53%;
+    --ring: 155 41% 16%;
+    --scanner-bg: 155 41% 8%;
+    --success: 152 64% 29%;
+    --warning: 42 90% 45%;
   }
 }
 
