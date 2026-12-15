@@ -3,13 +3,15 @@ import { Button } from "@/components/ui/button";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import { duracion, horaDe, resumirJornada } from "@/lib/asistencia";
+import { duracion, estadoJornada, horaDe, resumirJornada } from "@/lib/asistencia";
 import { minutosDesde, nombreDe, type VistaHoyProps } from "./comun";
 import { Bloque, Persona, RequierenAtencion } from "./piezas";
 
 // Vista "Fusión": fusión de la Original y la Barra. De la Original: los cuatro
 // recuadros y la cuadrícula de dos columnas. De la Barra: el encabezado en
 // vivo, la proporción de cada estado, iniciales, barras de avance y etiquetas.
+
+const ESTADO = { dentro: "Dentro", refrigerio: "Refrigerio", salio: "Salió" } as const;
 
 export const VistaFusion = ({ grupos, ahora, onActualizar, selectorVista }: VistaHoyProps) => {
   const { dentro, refrigerio, salieron, sinSalida, pendientes, tardanzas } = grupos;
@@ -22,10 +24,10 @@ export const VistaFusion = ({ grupos, ahora, onActualizar, selectorVista }: Vist
     { label: "Salieron hoy", value: salieron.length, base: total, color: "bg-accent", texto: "" },
     {
       label: "Tardanzas hoy",
-      value: tardanzas,
+      value: tardanzas.length,
       base: conJornada,
       color: "bg-destructive",
-      texto: tardanzas > 0 ? "text-destructive" : "",
+      texto: tardanzas.length > 0 ? "text-destructive" : "",
     },
   ];
 
@@ -111,6 +113,8 @@ export const VistaFusion = ({ grupos, ahora, onActualizar, selectorVista }: Vist
           })}
         </Bloque>
 
+        {/* Refrigerio suele ser corto: debajo va quién llegó tarde */}
+        <div className="min-w-0 space-y-6">
         <Bloque titulo="En refrigerio" punto="bg-warning" cantidad={refrigerio.length} vacio="Nadie en refrigerio.">
           {refrigerio.map((j) => {
             const r = resumirJornada(j);
@@ -133,6 +137,21 @@ export const VistaFusion = ({ grupos, ahora, onActualizar, selectorVista }: Vist
           })}
         </Bloque>
 
+        <Bloque titulo="Llegaron tarde hoy" punto="bg-destructive" cantidad={tardanzas.length} vacio="Nadie llegó tarde hoy.">
+          {tardanzas.map((j) => {
+            const r = resumirJornada(j);
+            return (
+              <Persona
+                key={j.id}
+                nombre={nombreDe(j)}
+                detalle={`Turno ${horaDe(j.programada_inicio)} · entró ${horaDe(r.entrada?.marcado_at)}`}
+                etiqueta={{ texto: `${duracion(r.tardanzaMin)} tarde`, tono: "destructive" }}
+                derecha={ESTADO[estadoJornada(j) ?? "dentro"]}
+              />
+            );
+          })}
+        </Bloque>
+        </div>
 
         <Bloque className="lg:col-span-2" titulo="Salieron hoy" punto="bg-accent" cantidad={salieron.length} vacio="Nadie ha salido todavía.">
           {salieron.map((j) => {

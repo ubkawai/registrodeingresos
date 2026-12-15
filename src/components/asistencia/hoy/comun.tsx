@@ -7,7 +7,8 @@ export type GruposHoy = {
   salieron: Jornada[];
   sinSalida: Jornada[];
   pendientes: { w: Trabajador; t: Turno | undefined }[];
-  tardanzas: number;
+  /** Llegaron tarde hoy, de mayor a menor tardanza */
+  tardanzas: Jornada[];
 };
 
 export type VistaHoyProps = {

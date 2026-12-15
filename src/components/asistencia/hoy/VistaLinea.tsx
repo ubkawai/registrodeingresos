@@ -19,6 +19,8 @@ type Fila = {
   estado: string;
   tonoEstado: string;
   plan?: [number, number] | null;
+  /** De la hora de ingreso programada a la entrada, si llegó tarde */
+  tarde?: [number, number] | null;
   tramo?: [number, number] | null;
   colorTramo?: string;
   refri?: [number, number] | null;
@@ -44,17 +46,21 @@ export const VistaLinea = ({ grupos, ahora, onActualizar, selectorVista }: Vista
     const ini = ms(r.inicioRef?.marcado_at);
     const fin = ms(r.finRef?.marcado_at);
     const enRefri = ini != null && fin == null && salida == null;
+    const inicioPlan = ms(j.programada_inicio);
+    const tarde = r.tardanzaMin > 0 && inicioPlan != null;
+    const textoTarde = tarde ? ` · ${duracion(r.tardanzaMin)} tarde` : "";
     const excedido = enRefri && j.refrigerio_min > 0 && (t - ini) / 60000 > j.refrigerio_min;
     return {
       key: j.id,
       nombre: nombreDe(j),
       estado: salida
-        ? `Salió ${horaDe(r.salida?.marcado_at)} · ${duracion(r.trabajadoMin)}`
+        ? `Salió ${horaDe(r.salida?.marcado_at)} · ${duracion(r.trabajadoMin)}${textoTarde}`
         : enRefri
-          ? `Refrigerio · ${duracion((t - ini!) / 60000)}${excedido ? " (excedido)" : ""}`
-          : `Dentro · ${duracion(minutosDesde(j.entrada_at, ahora))}${r.tardanzaMin > 0 ? ` · ${r.tardanzaMin} min tarde` : ""}`,
-      tonoEstado: excedido || (!salida && r.tardanzaMin > 0) ? "text-destructive" : "text-muted-foreground",
+          ? `Refrigerio · ${duracion((t - ini!) / 60000)}${excedido ? " (excedido)" : ""}${textoTarde}`
+          : `Dentro · ${duracion(minutosDesde(j.entrada_at, ahora))}${textoTarde}`,
+      tonoEstado: excedido || tarde ? "text-destructive" : "text-muted-foreground",
       plan: plan(j),
+      tarde: tarde ? [inicioPlan, entrada] : null,
       tramo: [entrada, salida ?? t],
       colorTramo: salida ? "bg-accent" : "bg-success",
       refri: ini != null ? [ini, fin ?? salida ?? t] : null,
@@ -122,7 +128,7 @@ export const VistaLinea = ({ grupos, ahora, onActualizar, selectorVista }: Vista
           <li key={f.key} className="grid gap-x-4 gap-y-1.5 px-4 py-2.5 sm:grid-cols-[13rem_1fr] sm:items-center">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{f.nombre}</p>
-              <p className={cn("truncate text-xs", f.tonoEstado)}>{f.estado}</p>
+              <p className={cn("text-xs", f.tonoEstado)}>{f.estado}</p>
             </div>
             <div className="relative h-6">
               {horas.map((h) => (
@@ -145,9 +151,16 @@ export const VistaLinea = ({ grupos, ahora, onActualizar, selectorVista }: Vista
                   {f.marca}
                 </span>
               )}
+              {/* Tardanza en rojo, pegada al inicio de lo trabajado */}
+              {f.tarde && f.tarde[1] > desde && (
+                <span
+                  className="absolute inset-y-1.5 min-w-[4px] rounded-l-sm bg-destructive"
+                  style={{ right: `calc(100% - ${pct(f.tarde[1])})`, width: ancho(f.tarde) }}
+                />
+              )}
               {f.tramo && (
                 <span
-                  className={cn("absolute inset-y-1.5 rounded-sm", f.colorTramo, f.sinCerrar && "rounded-r-none")}
+                  className={cn("absolute inset-y-1.5 rounded-sm", f.colorTramo, f.sinCerrar && "rounded-r-none", f.tarde && "rounded-l-none")}
                   style={{ left: pct(f.tramo[0]), width: ancho(f.tramo) }}
                 />
               )}
@@ -190,9 +203,9 @@ export const VistaLinea = ({ grupos, ahora, onActualizar, selectorVista }: Vista
             <span className="text-muted-foreground">{r.txt}</span>
           </span>
         ))}
-        {tardanzas > 0 && (
+        {tardanzas.length > 0 && (
           <span className="font-semibold text-destructive">
-            {tardanzas} {tardanzas === 1 ? "tardanza" : "tardanzas"}
+            {tardanzas.length} {tardanzas.length === 1 ? "tardanza" : "tardanzas"}
           </span>
         )}
       </div>
@@ -240,6 +253,9 @@ export const VistaLinea = ({ grupos, ahora, onActualizar, selectorVista }: Vista
         <div className="flex flex-wrap gap-x-5 gap-y-1 border-t px-4 py-2.5 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-5 rounded border border-dashed border-foreground/40" /> turno programado
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-5 rounded-sm bg-destructive" /> tardanza
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-5 rounded-sm bg-success" /> trabajando

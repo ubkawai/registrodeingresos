@@ -129,9 +129,9 @@ export const HoyEnVivo = ({ turnos }: { turnos: Turno[] }) => {
       })
       .sort((a, b) => a.t!.hora_inicio.localeCompare(b.t!.hora_inicio));
 
-    const tardanzas = jornadas.filter(
-      (j) => j.fecha === hoy && resumirJornada(j).tardanzaMin > 0
-    ).length;
+    const tardanzas = jornadas
+      .filter((j) => j.fecha === hoy && resumirJornada(j).tardanzaMin > 0)
+      .sort((a, b) => resumirJornada(b).tardanzaMin - resumirJornada(a).tardanzaMin);
 
     return { dentro, refrigerio, salieron, sinSalida, pendientes, tardanzas };
   }, [jornadas, trabajadores, programacionHoy, turnos, ahora, hoy]);
