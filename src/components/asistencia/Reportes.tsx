@@ -31,6 +31,7 @@ import {
   Search,
 } from "lucide-react";
 import { format, startOfMonth } from "date-fns";
+import { CampoFecha } from "@/components/CampoFecha";
 import { cn } from "@/lib/utils";
 import {
   JORNADA_SELECT,
@@ -38,6 +39,7 @@ import {
   TIPO_LABEL,
   descargarCsv,
   duracion,
+  estadoJornada,
   filasMarcas,
   filasReporte,
   horaDe,
@@ -58,6 +60,7 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
   const [desde, setDesde] = useState(() => format(startOfMonth(new Date()), "yyyy-MM-dd"));
   const [hasta, setHasta] = useState(hoyStr);
   const [buscar, setBuscar] = useState("");
+  const [verAnulados, setVerAnulados] = useState(false);
   const [vista, setVista] = useState<"jornadas" | "resumen">("jornadas");
   const [jornadas, setJornadas] = useState<Jornada[]>([]);
   const [loading, setLoading] = useState(false);
@@ -111,6 +114,12 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
     );
   }, [jornadas, buscar]);
 
+  // Registros con todas sus marcas anuladas: no cuentan en el reporte, pero se
+  // pueden mostrar y siguen completos en "Detalle de marcas"
+  const vigentes = useMemo(() => filtradas.filter((j) => estadoJornada(j) !== null), [filtradas]);
+  const anulados = filtradas.length - vigentes.length;
+  const visibles = verAnulados ? filtradas : vigentes;
+
   const resumen = useMemo(() => {
     const porDni = new Map<
       string,
@@ -125,7 +134,7 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
         incompletas: number;
       }
     >();
-    for (const j of filtradas) {
+    for (const j of vigentes) {
       const r = resumirJornada(j);
       const acc = porDni.get(j.dni) ?? {
         dni: j.dni,
@@ -148,12 +157,12 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
       porDni.set(j.dni, acc);
     }
     return [...porDni.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
-  }, [filtradas]);
+  }, [vigentes]);
 
   const exportar = () => {
     descargarCsv(
       `asistencia_${desde}_${hasta}.csv`,
-      filasReporte(empleador, fmt(desde), fmt(hasta), filtradas)
+      filasReporte(empleador, fmt(desde), fmt(hasta), visibles)
     );
   };
 
@@ -190,11 +199,11 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
       <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-4 print:hidden">
         <div className="space-y-1.5">
           <Label htmlFor="desde">Desde</Label>
-          <Input id="desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} />
+          <CampoFecha id="desde" value={desde} onChange={setDesde} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="hasta">Hasta</Label>
-          <Input id="hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} />
+          <CampoFecha id="hasta" value={hasta} onChange={setHasta} />
         </div>
         <Button onClick={load} disabled={loading}>
           {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -226,7 +235,7 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
             </button>
           ))}
         </div>
-        <Button variant="outline" size="sm" onClick={exportar} disabled={!filtradas.length}>
+        <Button variant="outline" size="sm" onClick={exportar} disabled={!visibles.length}>
           <FileDown className="mr-2 h-4 w-4" />
           Excel
         </Button>
@@ -234,16 +243,33 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
           <FileDown className="mr-2 h-4 w-4" />
           Detalle de marcas
         </Button>
-        <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!filtradas.length}>
+        <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!visibles.length}>
           <Printer className="mr-2 h-4 w-4" />
           Imprimir
         </Button>
       </div>
 
+      {anulados > 0 && vista === "jornadas" && (
+        <p className="text-sm text-muted-foreground print:hidden">
+          {anulados === 1
+            ? "1 registro con todas sus marcas anuladas"
+            : `${anulados} registros con todas sus marcas anuladas`}{" "}
+          <button
+            type="button"
+            onClick={() => setVerAnulados((v) => !v)}
+            className="font-medium text-accent underline-offset-4 hover:underline"
+          >
+            {verAnulados ? "Ocultar" : "Mostrar"}
+          </button>
+        </p>
+      )}
+
       <div className="overflow-x-auto rounded-lg border bg-card">
-        {filtradas.length === 0 ? (
+        {(vista === "jornadas" ? visibles : vigentes).length === 0 ? (
           <p className="py-16 text-center text-sm text-muted-foreground">
-            {loading ? "Cargando…" : "No hay jornadas en ese periodo"}
+            {loading
+              ? "Cargando…"
+              : "No hay marcas en ese periodo. Quien no marcó no aparece aquí: agrega su entrada con Marca manual."}
           </p>
         ) : vista === "jornadas" ? (
           <table className="w-full text-sm">
@@ -262,13 +288,16 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {filtradas.map((j) => {
+              {visibles.map((j) => {
                 const r = resumirJornada(j);
                 return (
                   <tr
                     key={j.id}
                     onClick={() => setDetalle(j)}
-                    className="cursor-pointer align-top hover:bg-muted/40"
+                    className={cn(
+                      "cursor-pointer align-top hover:bg-muted/40",
+                      estadoJornada(j) === null && "text-muted-foreground"
+                    )}
                   >
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">{fmt(j.fecha)}</td>
                     <td className="px-3 py-2">
@@ -506,8 +535,8 @@ const DetalleJornada = ({
         onClose={() => setAgregar(false)}
         dniFijo={jornada.dni}
         nombreFijo={jornada.trabajadores?.nombre_completo}
-        fechaBase={jornada.programada_fin ?? jornada.entrada_at}
-        tipoInicial={!r.salida ? "salida" : !r.inicioRef ? "inicio_refrigerio" : "fin_refrigerio"}
+        fechaBase={r.entrada ? jornada.programada_fin ?? jornada.entrada_at : jornada.programada_inicio ?? jornada.entrada_at}
+        tipoInicial={!r.entrada ? "entrada" : !r.salida ? "salida" : !r.inicioRef ? "inicio_refrigerio" : "fin_refrigerio"}
         onDone={async () => {
           setAgregar(false);
           await onChange();
@@ -749,7 +778,7 @@ const MarcaManualDialog = ({
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-[2fr_3fr]">
             <div className="space-y-1.5">
               <Label>Tipo</Label>
               <Select value={tipo} onValueChange={(v) => setTipo(v as TipoMarca)}>
@@ -767,14 +796,25 @@ const MarcaManualDialog = ({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="cuando">Fecha y hora</Label>
-              <Input
-                id="cuando"
-                type="datetime-local"
-                value={cuando}
-                max={toLocalInput(null)}
-                onChange={(e) => setCuando(e.target.value)}
-                required
-              />
+              {/* cuando = "aaaa-mm-ddThh:mm" */}
+              <div className="flex gap-2">
+                <CampoFecha
+                  id="cuando"
+                  value={cuando.slice(0, 10)}
+                  max={hoyStr()}
+                  onChange={(f) => setCuando(`${f}T${cuando.slice(11)}`)}
+                  required
+                  className="w-auto min-w-0 flex-1"
+                />
+                <Input
+                  type="time"
+                  aria-label="Hora"
+                  value={cuando.slice(11)}
+                  onChange={(e) => setCuando(`${cuando.slice(0, 10)}T${e.target.value}`)}
+                  required
+                  className="w-[7.25rem] shrink-0 px-2"
+                />
+              </div>
             </div>
           </div>
 

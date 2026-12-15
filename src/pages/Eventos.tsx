@@ -85,6 +85,7 @@ import {
 import { Scanner } from "@/components/Scanner";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
+import { CampoFecha } from "@/components/CampoFecha";
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import { extractDniFromBarcode, lookupDni } from "@/lib/dni";
@@ -2261,11 +2262,11 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                     )}
                     {horario.modalidad && (
                       <>
-                        <input
-                          type="date"
+                        <CampoFecha
                           value={horario.fecha_inicio ?? ""}
-                          onChange={(e) => {
-                            const ini = e.target.value || null;
+                          permiteVacio
+                          onChange={(f) => {
+                            const ini = f || null;
                             cambiarHorario({
                               fecha_inicio: ini,
                               // La salida no puede ser antes del ingreso
@@ -2273,19 +2274,21 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                                 horario.fecha_fin && ini && horario.fecha_fin < ini ? ini : horario.fecha_fin,
                             });
                           }}
-                          className="h-8 rounded-md border bg-card px-1.5 text-sm"
+                          className="w-[8.25rem]"
+                          inputClassName="h-8 bg-card pl-2 text-sm"
                           aria-label={horario.modalidad === "estadia" ? "Fecha de ingreso" : "Fecha"}
                         />
                         {horario.modalidad === "estadia" && (
                           <>
                             <span className="text-muted-foreground">al</span>
-                            <input
-                              type="date"
+                            <CampoFecha
                               value={horario.fecha_fin ?? ""}
+                              permiteVacio
                               min={horario.fecha_inicio ?? undefined}
-                              onChange={(e) => cambiarHorario({ fecha_fin: e.target.value || null })}
-                              className={cn(
-                                "h-8 rounded-md border bg-card px-1.5 text-sm",
+                              onChange={(f) => cambiarHorario({ fecha_fin: f || null })}
+                              className="w-[8.25rem]"
+                              inputClassName={cn(
+                                "h-8 bg-card pl-2 text-sm",
                                 !horario.fecha_fin && "border-destructive"
                               )}
                               aria-label="Fecha de salida"

@@ -127,7 +127,7 @@ export const RequierenAtencion = ({
       <p className="border-t border-destructive/15 px-4 py-2 text-xs text-muted-foreground">
         {sinSalida.length > 0 && "Corrige las salidas en Reportes, agregando la marca con su motivo. "}
         {pendientes.length > 0 &&
-          "En turnos fijos aparecen también quienes descansan hoy; los rotativos siguen el horario mensual."}
+          "“Sin marca de entrada” es solo un aviso: no se registró nada, por eso no sale en Reportes. Si vino, agrega su entrada con Marca manual. En turnos fijos aparecen también quienes descansan hoy; los rotativos siguen el horario mensual."}
       </p>
     </section>
   );

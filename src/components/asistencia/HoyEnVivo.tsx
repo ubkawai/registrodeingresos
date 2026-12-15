@@ -112,7 +112,10 @@ export const HoyEnVivo = ({ turnos }: { turnos: Turno[] }) => {
       }
     }
 
-    const conJornadaHoy = new Set(jornadas.filter((j) => j.fecha === hoy).map((j) => j.dni));
+    // Si se anularon todas sus marcas, es como si no hubiera marcado
+    const conJornadaHoy = new Set(
+      jornadas.filter((j) => j.fecha === hoy && estadoJornada(j)).map((j) => j.dni)
+    );
     const turnoPorId = new Map(turnos.map((t) => [t.id, t]));
     const pendientes = trabajadores
       .map((w) => {
