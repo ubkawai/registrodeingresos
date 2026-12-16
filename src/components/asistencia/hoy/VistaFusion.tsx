@@ -5,6 +5,8 @@ import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { duracion, estadoJornada, horaDe, resumirJornada } from "@/lib/asistencia";
 import { minutosDesde, nombreDe, type VistaHoyProps } from "./comun";
+import { EscenaGlorieta } from "./EscenaGlorieta";
+import { EscenaPlaya } from "./EscenaPlaya";
 import { Bloque, Persona, RequierenAtencion } from "./piezas";
 
 // Vista "Fusión": fusión de la Original y la Barra. De la Original: los cuatro
@@ -62,8 +64,25 @@ export const VistaFusion = ({ grupos, ahora, onActualizar, selectorVista }: Vist
         {recuadros.map((r) => {
           const pct = r.base > 0 ? (r.value / r.base) * 100 : 0;
           return (
-            <div key={r.label} className="overflow-hidden rounded-lg border bg-card">
-              <div className="p-4 pb-3">
+            <div key={r.label} className="relative overflow-hidden rounded-lg border bg-card">
+              {r.label === "En refrigerio" && (
+                <EscenaGlorieta
+                  personas={refrigerio.length}
+                  className="absolute bottom-1.5 right-0 w-20 max-[350px]:hidden min-[380px]:w-[5.5rem] sm:max-md:hidden lg:w-28 xl:w-36"
+                />
+              )}
+              {(r.label === "Dentro" || r.label === "Salieron hoy" || r.label === "Tardanzas hoy") && (
+                <EscenaPlaya
+                  noche={r.label === "Salieron hoy"}
+                  corriendo={r.label === "Tardanzas hoy"}
+                  className={
+                    r.label === "Dentro"
+                      ? "absolute bottom-1.5 right-0 w-[5.5rem] lg:w-36"
+                      : "absolute bottom-1.5 right-0 w-20 max-[350px]:hidden min-[380px]:w-[5.5rem] sm:max-md:hidden lg:w-28 xl:w-36"
+                  }
+                />
+              )}
+              <div className="relative p-4 pb-3">
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <span className={cn("h-2 w-2 rounded-full", r.color)} aria-hidden />
                   {r.label}

@@ -174,3 +174,574 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Escena de playa del recuadro "Dentro" (EscenaPlaya.tsx) */
+.playa-persona {
+  transform: translate(42px, 48px);
+}
+.playa-ave {
+  transform: translate(32px, 57px);
+}
+.playa-persona-sale {
+  transform: translate(76px, 49px);
+}
+.playa-ave-vuela {
+  transform: translate(44px, 57px) scaleX(-1);
+}
+.playa-ave-volando {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* De noche: sale de la carpa y se pierde a la izquierda */
+  .playa-persona-sale {
+    animation: playa-sale 10s linear infinite;
+  }
+  .playa-ave-vuela {
+    animation: playa-ave-vuela 10s linear infinite;
+  }
+  .playa-ave-parada {
+    animation: playa-ave-parada 10s step-end infinite;
+  }
+  /* Cada pata lleva el paso contrario (--paso) */
+  .playa-ave-vuela .playa-pata {
+    --paso: 30deg;
+    transform-origin: 0 0;
+    animation: playa-ave-pasos 10s linear infinite;
+  }
+  .playa-ave-vuela .playa-pata-2 {
+    --paso: -30deg;
+  }
+  .playa-ave-volando {
+    animation: playa-ave-volando 10s step-end infinite;
+  }
+  .playa-ala {
+    transform-origin: 0 -11px;
+    animation: playa-ala 0.2s ease-in-out infinite alternate;
+  }
+  .playa-estrella {
+    animation: playa-estrella 1.8s ease-in-out infinite alternate;
+  }
+  /* Corre un tramo corto, se detiene, mira y regresa */
+  .playa-ave {
+    animation: playa-ave 9s linear infinite;
+  }
+  .playa-ave-corre .playa-pata {
+    transform-origin: 0 0;
+    animation: playa-pata 9s linear infinite;
+  }
+  .playa-ave-corre .playa-pata-2 {
+    animation-name: playa-pata-2;
+  }
+  .playa-ave-cabeza {
+    transform-origin: 2.6px -10.6px;
+    animation: playa-ave-cabeza 3s ease-in-out infinite;
+  }
+  .playa-persona {
+    animation: playa-camina 7s linear infinite;
+  }
+  .playa-paso {
+    animation: playa-paso 0.35s ease-in-out infinite alternate;
+  }
+  .playa-pierna,
+  .playa-brazo {
+    transform-origin: 0 0;
+    animation: playa-vaiven 0.35s ease-in-out infinite alternate;
+  }
+  .playa-contra {
+    animation-direction: alternate-reverse;
+  }
+  .playa-ola {
+    animation: playa-ola 7s linear infinite;
+  }
+  .playa-ola-lejos {
+    animation-duration: 13s;
+  }
+  .playa-orilla {
+    animation: playa-orilla 3.5s ease-in-out infinite alternate;
+  }
+  .playa-rayos {
+    transform-origin: 0 0;
+    animation: playa-rayos 24s linear infinite;
+  }
+  .playa-hojas {
+    transform-origin: 60px 12px;
+    animation: playa-hojas 2.8s ease-in-out infinite alternate;
+  }
+}
+@keyframes playa-camina {
+  0% {
+    transform: translate(-6px, 53px);
+  }
+  36% {
+    transform: translate(40px, 48px);
+  }
+  86%,
+  100% {
+    transform: translate(108px, 48px);
+  }
+}
+@keyframes playa-paso {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-0.6px);
+  }
+}
+@keyframes playa-vaiven {
+  from {
+    transform: rotate(28deg);
+  }
+  to {
+    transform: rotate(-28deg);
+  }
+}
+@keyframes playa-ola {
+  to {
+    transform: translateX(40px);
+  }
+}
+@keyframes playa-orilla {
+  from {
+    transform: translateY(-0.8px);
+  }
+  to {
+    transform: translateY(1.4px);
+  }
+}
+@keyframes playa-ave {
+  0%,
+  35% {
+    transform: translate(28px, 57px);
+  }
+  47%,
+  84.9% {
+    transform: translate(46px, 57px);
+  }
+  85% {
+    transform: translate(46px, 57px) scaleX(-1);
+  }
+  97%,
+  99.9% {
+    transform: translate(28px, 57px) scaleX(-1);
+  }
+  100% {
+    transform: translate(28px, 57px);
+  }
+}
+@keyframes playa-pata {
+  0%,
+  35%,
+  47%,
+  85%,
+  97%,
+  100% {
+    transform: rotate(0deg);
+  }
+  37%,
+  41%,
+  45%,
+  87%,
+  91%,
+  95% {
+    transform: rotate(32deg);
+  }
+  39%,
+  43%,
+  89%,
+  93% {
+    transform: rotate(-32deg);
+  }
+}
+@keyframes playa-pata-2 {
+  0%,
+  35%,
+  47%,
+  85%,
+  97%,
+  100% {
+    transform: rotate(0deg);
+  }
+  37%,
+  41%,
+  45%,
+  87%,
+  91%,
+  95% {
+    transform: rotate(-32deg);
+  }
+  39%,
+  43%,
+  89%,
+  93% {
+    transform: rotate(32deg);
+  }
+}
+@keyframes playa-ave-cabeza {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0deg);
+  }
+  65%,
+  72% {
+    transform: rotate(14deg);
+  }
+  82% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes playa-sale {
+  0%,
+  8% {
+    transform: translate(108px, 48px);
+  }
+  56% {
+    transform: translate(40px, 48px);
+  }
+  90%,
+  100% {
+    transform: translate(-8px, 53px);
+  }
+}
+@keyframes playa-ave-vuela {
+  0% {
+    transform: translate(-14px, 57px) scaleX(1) rotate(0deg);
+  }
+  30%,
+  40.9% {
+    transform: translate(50px, 57px) scaleX(1) rotate(0deg);
+  }
+  41%,
+  43% {
+    transform: translate(50px, 57px) scaleX(-1) rotate(0deg);
+  }
+  50% {
+    transform: translate(37px, 57px) scaleX(-1) rotate(0deg);
+  }
+  58% {
+    transform: translate(29px, 40px) scaleX(-1) rotate(-14deg);
+  }
+  84%,
+  100% {
+    transform: translate(-20px, 2px) scaleX(-1) rotate(-10deg);
+  }
+}
+@keyframes playa-ave-pasos {
+  0%,
+  6%,
+  12%,
+  18%,
+  24%,
+  45%,
+  49% {
+    transform: rotate(var(--paso));
+  }
+  3%,
+  9%,
+  15%,
+  21%,
+  27%,
+  47% {
+    transform: rotate(calc(var(--paso) * -1));
+  }
+  30%,
+  43%,
+  51%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes playa-ave-parada {
+  0% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes playa-ave-volando {
+  0% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes playa-ala {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(-0.55);
+  }
+}
+@keyframes playa-estrella {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+@keyframes playa-rayos {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes playa-hojas {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+/* Glorieta del recuadro "En refrigerio" (EscenaGlorieta.tsx) */
+.glorieta-llega {
+  transform: translate(var(--x), var(--y));
+}
+.glorieta-caminando {
+  opacity: 0;
+}
+.glorieta-ave {
+  transform: translate(40px, -0.5px) scale(0.62, 0.62);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Una sola vez: entra caminando hasta su sitio y se sienta */
+  .glorieta-llega {
+    animation: glorieta-llega 2.6s linear backwards;
+  }
+  .glorieta-caminando {
+    animation: glorieta-caminando 2.6s step-end backwards;
+  }
+  .glorieta-sentado {
+    animation: glorieta-sentado 2.6s step-end backwards;
+  }
+  .glorieta-plato {
+    animation: glorieta-sentado 3s step-end backwards;
+  }
+  /* En bucle */
+  .glorieta-come {
+    transform-box: fill-box;
+    transform-origin: 0 0;
+    animation: glorieta-come 2.4s ease-in-out infinite;
+  }
+  .glorieta-vapor {
+    animation: glorieta-vapor 2.6s ease-out infinite;
+  }
+  .glorieta-vapor-2 {
+    animation-delay: -1.3s;
+  }
+  /* Suben por el techo, miran, dan la vuelta y bajan; cada uno a su ritmo */
+  .glorieta-ave {
+    --ritmo: 8s;
+    --desfase: 0s;
+    animation: glorieta-ave var(--ritmo) linear var(--desfase) infinite;
+  }
+  .glorieta-ave-2 {
+    --ritmo: 9.4s;
+    --desfase: -4.2s;
+  }
+  .glorieta-ave .playa-pata {
+    --paso: 28deg;
+    transform-origin: 0 0;
+    animation: glorieta-ave-pasos var(--ritmo) linear var(--desfase) infinite;
+  }
+  .glorieta-ave .playa-pata-2 {
+    --paso: -28deg;
+  }
+}
+@keyframes glorieta-ave {
+  0% {
+    transform: translate(23px, 6.7px) scale(0.62, 0.62);
+  }
+  36%,
+  47.9% {
+    transform: translate(50px, -4.8px) scale(0.62, 0.62);
+  }
+  48%,
+  50% {
+    transform: translate(50px, -4.8px) scale(-0.62, 0.62);
+  }
+  86%,
+  97.9% {
+    transform: translate(23px, 6.7px) scale(-0.62, 0.62);
+  }
+  98%,
+  100% {
+    transform: translate(23px, 6.7px) scale(0.62, 0.62);
+  }
+}
+@keyframes glorieta-ave-pasos {
+  0%, 4%, 8%, 12%, 16%, 20%, 24%, 28%, 32%, 50%, 54%, 58%, 62%, 66%, 70%, 74%, 78%, 82% {
+    transform: rotate(var(--paso));
+  }
+  2%, 6%, 10%, 14%, 18%, 22%, 26%, 30%, 34%, 52%, 56%, 60%, 64%, 68%, 72%, 76%, 80%, 84% {
+    transform: rotate(calc(var(--paso) * -1));
+  }
+  36%, 49%, 86%, 99% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes glorieta-llega {
+  from {
+    transform: translate(-8px, 56px);
+  }
+}
+@keyframes glorieta-caminando {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes glorieta-sentado {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes glorieta-come {
+  0%,
+  45%,
+  100% {
+    transform: rotate(0deg);
+  }
+  60%,
+  75% {
+    transform: rotate(-38deg);
+  }
+}
+@keyframes glorieta-vapor {
+  0% {
+    transform: translateY(1.5px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-3px);
+    opacity: 0;
+  }
+}
+
+/* "Tardanzas hoy": la persona y el huerequeque corren (EscenaPlaya, corriendo) */
+.playa-polvo,
+.playa-sudor {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .playa-persona-corre {
+    animation: playa-persona-corre 3.6s linear infinite;
+  }
+  .playa-persona-corre .playa-paso {
+    animation-duration: 0.16s;
+  }
+  .playa-persona-corre .playa-pierna,
+  .playa-persona-corre .playa-brazo {
+    --paso: 52deg;
+    animation-name: playa-zancada;
+    animation-duration: 0.16s;
+  }
+  .playa-persona-corre .playa-brazo {
+    --paso: -42deg;
+  }
+  .playa-ave-rapida {
+    animation: playa-ave-rapida 3.6s linear infinite;
+  }
+  .playa-ave-rapida .playa-pata {
+    --paso: 42deg;
+    transform-origin: 0 0;
+    animation: playa-zancada 0.11s ease-in-out infinite alternate;
+  }
+  .playa-ave-rapida .playa-pata-2 {
+    --paso: -42deg;
+  }
+  .playa-ave-rapida .playa-ave-cabeza {
+    animation: playa-ave-apura 0.22s ease-in-out infinite alternate;
+  }
+  .playa-polvo {
+    animation: playa-polvo 0.5s ease-out infinite;
+  }
+  .playa-polvo-2 {
+    animation-delay: -0.25s;
+  }
+  .playa-sudor {
+    animation: playa-sudor 0.6s ease-out infinite;
+  }
+  .playa-sudor-2 {
+    animation-delay: -0.3s;
+  }
+}
+@keyframes playa-persona-corre {
+  0% {
+    transform: translate(-8px, 53px);
+  }
+  26% {
+    transform: translate(38px, 48px);
+  }
+  64% {
+    transform: translate(105px, 48px);
+    opacity: 1;
+  }
+  /* Ya dentro de la carpa: no se ve hasta la vuelta siguiente */
+  64.1%,
+  100% {
+    transform: translate(105px, 48px);
+    opacity: 0;
+  }
+}
+@keyframes playa-ave-rapida {
+  0%,
+  12% {
+    transform: translate(-14px, 57px) rotate(6deg);
+  }
+  88%,
+  100% {
+    transform: translate(134px, 57px) rotate(6deg);
+  }
+}
+@keyframes playa-zancada {
+  from {
+    transform: rotate(var(--paso));
+  }
+  to {
+    transform: rotate(calc(var(--paso) * -1));
+  }
+}
+@keyframes playa-ave-apura {
+  from {
+    transform: rotate(16deg);
+  }
+  to {
+    transform: rotate(24deg);
+  }
+}
+@keyframes playa-polvo {
+  from {
+    transform: translate(0, 0);
+    opacity: 0.9;
+  }
+  to {
+    transform: translate(-5px, -2.5px);
+    opacity: 0;
+  }
+}
+@keyframes playa-sudor {
+  from {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-5px, -3px);
+    opacity: 0;
+  }
+}
