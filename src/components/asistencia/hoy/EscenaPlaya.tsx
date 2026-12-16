@@ -1,13 +1,14 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Huerequeque, MarYArena } from "./PiezasPlaya";
+import { Demas, Huerequeque, MarYArena } from "./PiezasPlaya";
 
 // Adorno de los recuadros de Hoy, en bucle.
-//  - "Dentro" (de día): una persona llega caminando por la playa y entra a la
+//  - "Dentro" (de día): cada persona llega caminando por la playa y entra a la
 //    carpa, mientras un huerequeque corre por la arena.
-//  - "Salieron hoy" (noche): la persona sale de la carpa y se va, y el
-//    huerequeque levanta vuelo.
-//  - "Tardanzas hoy" (de día): la persona y el huerequeque pasan corriendo. Los movimientos están en index.css (.playa-*);
+//  - "Salieron hoy" (noche): una persona por cada una que falta salir; salen de
+//    la carpa y se van, y el huerequeque levanta vuelo.
+//  - "Tardanzas hoy" (de día): cada persona y el huerequeque pasan corriendo.
+// Los movimientos están en index.css (.playa-*);
 // con "reducir movimiento" activado la escena queda quieta.
 
 type P = [number, number];
@@ -73,16 +74,99 @@ const ESTRELLAS: [number, number, number][] = [
   [113, 9, 0.65], [108, 15, 0.4], [88, 15, 0.45], [14, 17, 0.5], [46, 22, 0.45], [78, 24, 0.5], [117, 1, 0.45],
 ];
 
+// Cada persona sale en su propio momento del bucle, bien repartidas y sin
+// mover a las que ya estaban cuando llega otra
+const TURNOS = [0, 6, 3, 9, 1, 7, 4, 10, 2, 8, 5, 11];
+const QUIETO_X = [42, 26, 72, 80, 34, 50, 18, 66, 10, 46, 76, 30];
+const BUCLE = { normal: 7, corriendo: 3.6, noche: 10 };
+
+// El origen (0,0) está en sus pies
+const Persona = ({
+  k,
+  noche,
+  corriendo,
+  inicio,
+}: {
+  k: number;
+  noche: boolean;
+  corriendo: boolean;
+  inicio: number;
+}) => {
+  // Se decide al llegar: espera a que le toque su turno para entrar caminando
+  const [espera] = useState(() => {
+    const bucle = corriendo ? BUCLE.corriendo : noche ? BUCLE.noche : BUCLE.normal;
+    const turno = (TURNOS[k] / TURNOS.length) * bucle;
+    const pasado = (performance.now() - inicio) / 1000;
+    return (((turno - pasado) % bucle) + bucle) % bucle;
+  });
+  return (
+    <g
+      className={noche ? "playa-persona-sale text-[#F3F6FF]" : cn("playa-persona text-foreground", corriendo && "playa-persona-corre")}
+      style={
+        {
+          "--quieto": `${QUIETO_X[k]}px`,
+          "--fase": `${-k * 0.13}s`,
+          animationDelay: `${espera.toFixed(2)}s`,
+        } as React.CSSProperties
+      }
+    >
+      {corriendo ? (
+        <>
+          {/* Polvo que levanta y gotas de sudor */}
+          <g fill="#D9B777">
+            <circle className="playa-polvo" cx="-5" cy="-1" r="1.6" />
+            <circle className="playa-polvo playa-polvo-2" cx="-8" cy="-1.4" r="1.2" />
+          </g>
+          <g fill="#3FA7DB">
+            <circle className="playa-sudor" cx="-2.6" cy="-18" r="0.8" />
+            <circle className="playa-sudor playa-sudor-2" cx="-3.2" cy="-15.4" r="0.65" />
+          </g>
+          {/* Cuerpo echado hacia adelante, brazos y piernas doblados */}
+          <g className="playa-paso fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <g transform="translate(0 -7.4)">
+              <path className="playa-pierna" d="M0 0 1.4 3.6-0.6 7" />
+              <path className="playa-pierna playa-contra" d="M0 0 1.4 3.6-0.6 7" />
+            </g>
+            <path d="M0-7.4 2-13.2" strokeWidth="3" />
+            <g transform="translate(1.9 -12.8)" strokeWidth="1.8">
+              <path className="playa-brazo" d="M0 0-0.8 3.2 2.4 4" />
+              <path className="playa-brazo playa-contra" d="M0 0-0.8 3.2 2.4 4" />
+            </g>
+            <circle cx="3.4" cy="-17" r="2.7" className="fill-current stroke-none" />
+          </g>
+        </>
+      ) : (
+        <g className="playa-paso fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round">
+          <g transform="translate(0 -7)">
+            <path className="playa-pierna" d="M0 0V7" />
+            <path className="playa-pierna playa-contra" d="M0 0V7" />
+          </g>
+          <path d="M0-7V-13" strokeWidth="3" />
+          <g transform="translate(0 -12.5)">
+            <path className="playa-brazo" d="M0 0V5.5" strokeWidth="1.8" />
+            <path className="playa-brazo playa-contra" d="M0 0V5.5" strokeWidth="1.8" />
+          </g>
+          <circle cx="0.4" cy="-17" r="2.7" className="fill-current stroke-none" />
+        </g>
+      )}
+    </g>
+  );
+};
+
 export const EscenaPlaya = ({
   className,
   noche = false,
   corriendo = false,
+  personas,
 }: {
   className?: string;
   noche?: boolean;
   corriendo?: boolean;
+  /** Cuántas personas caminan, corren o salen */
+  personas: number;
 }) => {
   const id = useId();
+  const [inicio] = useState(() => performance.now());
   return (
     <svg
       // De noche hay más cielo, para que la palmera se vea completa
@@ -202,48 +286,10 @@ export const EscenaPlaya = ({
       {noche && <path d="M84 49.5H106.5L99 56H74z" fill="#FFC95C" opacity="0.35" />}
       <path d="M95 20 83.5 49.5H87.5Q93 37 95 20z" fill={noche ? "#B5622B" : "#F08A3C"} />
 
-      {/* Persona: el origen (0,0) está en sus pies */}
-      <g className={noche ? "playa-persona-sale text-[#F3F6FF]" : cn("playa-persona text-foreground", corriendo && "playa-persona-corre")}>
-        {corriendo ? (
-          <>
-            {/* Polvo que levanta y gotas de sudor */}
-            <g fill="#D9B777">
-              <circle className="playa-polvo" cx="-5" cy="-1" r="1.6" />
-              <circle className="playa-polvo playa-polvo-2" cx="-8" cy="-1.4" r="1.2" />
-            </g>
-            <g fill="#3FA7DB">
-              <circle className="playa-sudor" cx="-2.6" cy="-18" r="0.8" />
-              <circle className="playa-sudor playa-sudor-2" cx="-3.2" cy="-15.4" r="0.65" />
-            </g>
-            {/* Cuerpo echado hacia adelante, brazos y piernas doblados */}
-            <g className="playa-paso fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <g transform="translate(0 -7.4)">
-                <path className="playa-pierna" d="M0 0 1.4 3.6-0.6 7" />
-                <path className="playa-pierna playa-contra" d="M0 0 1.4 3.6-0.6 7" />
-              </g>
-              <path d="M0-7.4 2-13.2" strokeWidth="3" />
-              <g transform="translate(1.9 -12.8)" strokeWidth="1.8">
-                <path className="playa-brazo" d="M0 0-0.8 3.2 2.4 4" />
-                <path className="playa-brazo playa-contra" d="M0 0-0.8 3.2 2.4 4" />
-              </g>
-              <circle cx="3.4" cy="-17" r="2.7" className="fill-current stroke-none" />
-            </g>
-          </>
-        ) : (
-          <g className="playa-paso fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round">
-            <g transform="translate(0 -7)">
-              <path className="playa-pierna" d="M0 0V7" />
-              <path className="playa-pierna playa-contra" d="M0 0V7" />
-            </g>
-            <path d="M0-7V-13" strokeWidth="3" />
-            <g transform="translate(0 -12.5)">
-              <path className="playa-brazo" d="M0 0V5.5" strokeWidth="1.8" />
-              <path className="playa-brazo playa-contra" d="M0 0V5.5" strokeWidth="1.8" />
-            </g>
-            <circle cx="0.4" cy="-17" r="2.7" className="fill-current stroke-none" />
-          </g>
-        )}
-      </g>
+      {/* Tantas como indique el recuadro; con 0, ninguna */}
+      {Array.from({ length: Math.min(personas, TURNOS.length) }, (_, k) => (
+        <Persona key={k} k={k} noche={noche} corriendo={corriendo} inicio={inicio} />
+      ))}
 
       {/* Lona derecha y costado: tapan a la persona cuando ya entró */}
       <path d="M95 20 112 24 118 50H106z" fill={noche ? "#9A4719" : "#D9631E"} />
@@ -261,6 +307,7 @@ export const EscenaPlaya = ({
       ) : (
         <Huerequeque className={cn("playa-ave", corriendo ? "playa-ave-rapida" : "playa-ave-corre")} />
       )}
+      <Demas cantidad={personas - TURNOS.length} x={99} y={-5} />
     </svg>
   );
 };

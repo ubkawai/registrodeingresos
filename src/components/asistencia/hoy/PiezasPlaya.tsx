@@ -142,3 +142,14 @@ export const MarYArena = ({ noche = false }: { noche?: boolean }) => {
     </>
   );
 };
+
+// Etiqueta "+3" cuando hay más personas de las que caben en la escena
+export const Demas = ({ cantidad, x, y }: { cantidad: number; x: number; y: number }) =>
+  cantidad > 0 ? (
+    <g transform={`translate(${x} ${y})`}>
+      <rect width="19" height="10" rx="5" fill="#FFFFFF" stroke="#7E4C22" strokeWidth="0.6" />
+      <text x="9.5" y="7.4" textAnchor="middle" fontSize="7" fontWeight="700" fill="#3B2A1A">
+        +{cantidad}
+      </text>
+    </g>
+  ) : null;

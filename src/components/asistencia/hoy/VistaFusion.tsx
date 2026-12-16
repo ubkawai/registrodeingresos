@@ -75,6 +75,8 @@ export const VistaFusion = ({ grupos, ahora, onActualizar, selectorVista }: Vist
                 <EscenaPlaya
                   noche={r.label === "Salieron hoy"}
                   corriendo={r.label === "Tardanzas hoy"}
+                  // En "Salieron" van los que faltan salir: se vacía conforme marcan
+                  personas={r.label === "Salieron hoy" ? dentro.length + refrigerio.length : r.value}
                   className={
                     r.label === "Dentro"
                       ? "absolute bottom-1.5 right-0 w-[5.5rem] lg:w-36"

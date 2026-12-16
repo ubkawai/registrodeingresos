@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Huerequeque, MarYArena } from "./PiezasPlaya";
+import { Demas, Huerequeque, MarYArena } from "./PiezasPlaya";
 
 // Adorno del recuadro "En refrigerio": una glorieta en la playa, con
 // una mesa y dos huerequeques en el techo. Hay tantas
@@ -118,7 +118,6 @@ export const EscenaGlorieta = ({ personas, className }: { personas: number; clas
     ocupados
       .filter((o) => lados.includes(o.asiento.lado))
       .map((o) => <Comensal key={o.i} asiento={o.asiento} espera={o.espera} />);
-  const demas = personas - ASIENTOS.length;
 
   return (
     <svg
@@ -218,14 +217,7 @@ export const EscenaGlorieta = ({ personas, className }: { personas: number; clas
         ))}
       </g>
 
-      {demas > 0 && (
-        <g>
-          <rect x="99" y="21" width="19" height="10" rx="5" fill="#FFFFFF" stroke="#7E4C22" strokeWidth="0.6" />
-          <text x="108.5" y="28.4" textAnchor="middle" fontSize="7" fontWeight="700" fill="#3B2A1A">
-            +{demas}
-          </text>
-        </g>
-      )}
+      <Demas cantidad={personas - ASIENTOS.length} x={99} y={21} />
     </svg>
   );
 };

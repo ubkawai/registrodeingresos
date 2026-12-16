@@ -177,13 +177,13 @@
 
 /* Escena de playa del recuadro "Dentro" (EscenaPlaya.tsx) */
 .playa-persona {
-  transform: translate(42px, 48px);
+  transform: translate(var(--quieto, 42px), 48px);
 }
 .playa-ave {
   transform: translate(32px, 57px);
 }
 .playa-persona-sale {
-  transform: translate(76px, 49px);
+  transform: translate(var(--quieto, 76px), 49px);
 }
 .playa-ave-vuela {
   transform: translate(44px, 57px) scaleX(-1);
@@ -194,7 +194,7 @@
 @media (prefers-reduced-motion: no-preference) {
   /* De noche: sale de la carpa y se pierde a la izquierda */
   .playa-persona-sale {
-    animation: playa-sale 10s linear infinite;
+    animation: playa-sale 10s linear infinite backwards;
   }
   .playa-ave-vuela {
     animation: playa-ave-vuela 10s linear infinite;
@@ -237,7 +237,7 @@
     animation: playa-ave-cabeza 3s ease-in-out infinite;
   }
   .playa-persona {
-    animation: playa-camina 7s linear infinite;
+    animation: playa-camina 7s linear infinite backwards;
   }
   .playa-paso {
     animation: playa-paso 0.35s ease-in-out infinite alternate;
@@ -245,7 +245,8 @@
   .playa-pierna,
   .playa-brazo {
     transform-origin: 0 0;
-    animation: playa-vaiven 0.35s ease-in-out infinite alternate;
+    /* --fase: que no marchen todos al mismo paso */
+    animation: playa-vaiven 0.35s ease-in-out var(--fase, 0s) infinite alternate;
   }
   .playa-contra {
     animation-direction: alternate-reverse;
@@ -640,7 +641,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .playa-persona-corre {
-    animation: playa-persona-corre 3.6s linear infinite;
+    animation: playa-persona-corre 3.6s linear infinite backwards;
   }
   .playa-persona-corre .playa-paso {
     animation-duration: 0.16s;
