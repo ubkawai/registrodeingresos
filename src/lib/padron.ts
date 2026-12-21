@@ -13,6 +13,9 @@ export type Padron = {
   // sugerir el título y las fechas de la lista)
   organizacion?: string;
   fechas?: { inicio: string; fin: string | null }; // "yyyy-mm-dd"
+  // RUC y DNI del responsable, si la cabecera los trae (para buscar la reserva)
+  ruc?: string;
+  dniResponsable?: string;
 };
 
 // ---------- Cabecera: "Institución u Organización:" y "Fecha Campamento:" ----------
@@ -93,6 +96,26 @@ const valorEtiqueta = (rows: Cell[][], etiqueta: RegExp): Cell[] => {
   return [];
 };
 
+// Número de la cabecera junto a su etiqueta ("RUC: 20123456789" o la etiqueta
+// en una celda y el número en la siguiente). La fila de títulos de la tabla
+// ("DNI | Nombres") no trae números y se ignora.
+const numeroEtiqueta = (rows: Cell[][], etiqueta: RegExp, digitos: number): string | undefined => {
+  const re = new RegExp(`(?<!\\d)\\d{${digitos}}(?!\\d)`);
+  for (const row of rows.slice(0, 15)) {
+    for (let j = 0; j < row.length; j++) {
+      const txt = textCell(row[j]);
+      if (!etiqueta.test(txt)) continue;
+      const tras = txt.split(":").slice(1).join(":").replace(/[\s.-]/g, "");
+      const enCelda = tras.match(re)?.[0];
+      if (enCelda) return enCelda;
+      const sig = row.slice(j + 1).find((v) => v !== null && v !== undefined && String(v).trim() !== "");
+      const enSig = String(sig ?? "").replace(/[\s.-]/g, "");
+      if (new RegExp(`^\\d{${digitos}}$`).test(enSig)) return enSig;
+    }
+  }
+  return undefined;
+};
+
 export const parseCabecera = (rows: Cell[][]) => {
   const [org] = valorEtiqueta(rows, /instituci|organizaci/i);
   const valores = valorEtiqueta(rows, /fecha/i);
@@ -105,6 +128,8 @@ export const parseCabecera = (rows: Cell[][]) => {
   return {
     organizacion: typeof org === "string" ? org.trim() : org ? String(org) : undefined,
     fechas: fechas ?? undefined,
+    ruc: numeroEtiqueta(rows, /\bruc\b/i, 11),
+    dniResponsable: numeroEtiqueta(rows, /\b(dni|documento)\b/i, 8),
   };
 };
 
@@ -342,7 +367,12 @@ const parsePdf = async (file: File): Promise<PersonaPadron[]> => {
 export const parsePadronFile = async (file: File): Promise<Padron> => {
   const name = file.name.toLowerCase();
   let personas: PersonaPadron[];
-  let cabecera: ReturnType<typeof parseCabecera> = { organizacion: undefined, fechas: undefined };
+  let cabecera: ReturnType<typeof parseCabecera> = {
+    organizacion: undefined,
+    fechas: undefined,
+    ruc: undefined,
+    dniResponsable: undefined,
+  };
 
   if (name.endsWith(".pdf")) {
     personas = await parsePdf(file);
@@ -366,5 +396,7 @@ export const parsePadronFile = async (file: File): Promise<Padron> => {
     archivo: file.name,
     organizacion: cabecera.organizacion || undefined,
     fechas: cabecera.fechas,
+    ruc: cabecera.ruc,
+    dniResponsable: cabecera.dniResponsable,
   };
 };

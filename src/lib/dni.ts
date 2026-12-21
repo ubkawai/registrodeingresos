@@ -135,3 +135,23 @@ export const lookupDni = async (dni: string): Promise<LookupResult> => {
   await saveToAcampantes(remote);
   return { ok: true, persona: remote, fuente: "api" };
 };
+
+// ================== RUC -> razón social (Factiliza) ==================
+// Para buscar la reserva por el nombre de la empresa o persona del RUC.
+export const nombreDeRuc = async (ruc: string): Promise<string | null> => {
+  if (!FACTILIZA_TOKEN || !/^\d{11}$/.test(ruc)) return null;
+  try {
+    const res = await fetch(`https://api.factiliza.com/v1/ruc/info/${ruc}`, {
+      headers: { Authorization: `Bearer ${FACTILIZA_TOKEN}` },
+    });
+    const json = (await res.json()) as {
+      success?: boolean;
+      data?: { nombre_o_razon_social?: string };
+    };
+    const nombre = json.success ? json.data?.nombre_o_razon_social?.trim() : "";
+    return nombre || null;
+  } catch (e) {
+    console.error("Factiliza RUC:", e);
+    return null;
+  }
+};

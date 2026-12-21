@@ -4,6 +4,9 @@
 // SHEET_CLAVE de esta función). La clave nunca llega al navegador.
 // Devuelve solo las reservas Pagadas que están en curso o llegan hasta mañana,
 // con lo justo para recibir al grupo: sin montos, pagos ni celulares.
+// Si se envían documentos (DNI de la lista, DNI del responsable o RUC), marca
+// las reservas que los tienen en su fila (por_documento). Los DNI y RUC del
+// Sheet no se devuelven: la comparación se hace aquí.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -31,6 +34,23 @@ export type ReservaSheet = {
   salida: string; // AAAA-MM-DD o vacío
   asistentes: number | null;
   alojamientos: string[]; // Reserva_Detalle, categoría Alojamiento
+  por_documento: boolean; // la fila tiene alguno de los documentos enviados
+};
+
+// DNI (8 dígitos) y RUC (11) de cualquier celda de la fila, sin importar el
+// nombre de la columna. Un RUC 10 (persona natural) lleva el DNI dentro.
+const documentosDeFila = (f: Valor[]): Set<string> => {
+  const docs = new Set<string>();
+  for (const v of f) {
+    const t = String(v ?? "").replace(/[\s.\-]/g, "");
+    if (/^\d{8}$/.test(t)) docs.add(t);
+    else if (/^\d{7}$/.test(t) && typeof v === "number") docs.add(t.padStart(8, "0"));
+    else if (/^\d{11}$/.test(t)) {
+      docs.add(t);
+      if (t.startsWith("10")) docs.add(t.slice(2, 10));
+    }
+  }
+  return docs;
 };
 
 const NO_VIGENTES = ["anulado", "anulada", "vencido", "vencida"];
@@ -79,7 +99,12 @@ async function leerHojas(): Promise<Record<string, Hoja>> {
   return cuerpo.hojas;
 }
 
-function reservasDeHoy(reservas: Hoja, detalle: Hoja | undefined, hoy: string): ReservaSheet[] {
+function reservasDeHoy(
+  reservas: Hoja,
+  detalle: Hoja | undefined,
+  hoy: string,
+  buscados: Set<string>
+): ReservaSheet[] {
   const col = (n: string) => reservas.encabezados.indexOf(n);
   const c = {
     id: col("ID_Reserva"),
@@ -137,6 +162,7 @@ function reservasDeHoy(reservas: Hoja, detalle: Hoja | undefined, hoy: string): 
       salida,
       asistentes: Number.isFinite(asistentes) && asistentes > 0 ? Math.round(asistentes) : null,
       alojamientos: alojamientos.get(id) ?? [],
+      por_documento: buscados.size > 0 && [...documentosDeFila(f)].some((d) => buscados.has(d)),
     });
   }
   return out.sort((a, b) => a.ingreso.localeCompare(b.ingreso) || a.cliente.localeCompare(b.cliente, "es"));
@@ -161,11 +187,27 @@ Deno.serve(async (req) => {
     return reply({ error: "Esta cuenta no usa el módulo de Eventos" }, 403);
   }
 
+  // Documentos a buscar: solo DNI (8) o RUC (11), hasta 2000
+  let buscados = new Set<string>();
+  try {
+    const body = await req.json();
+    if (Array.isArray(body?.documentos)) {
+      buscados = new Set(
+        body.documentos
+          .map((d: unknown) => String(d ?? "").replace(/\D/g, ""))
+          .filter((d: string) => /^(\d{8}|\d{11})$/.test(d))
+          .slice(0, 2000)
+      );
+    }
+  } catch {
+    // sin cuerpo: no se buscan documentos
+  }
+
   try {
     const hojas = await leerHojas();
     if (!hojas.Reservas) throw new Error("El puente no devolvió la hoja Reservas.");
     const hoy = hoyLima();
-    return reply({ ok: true, hoy, reservas: reservasDeHoy(hojas.Reservas, hojas.Reserva_Detalle, hoy) });
+    return reply({ ok: true, hoy, reservas: reservasDeHoy(hojas.Reservas, hojas.Reserva_Detalle, hoy, buscados) });
   } catch (e) {
     console.error(e);
     return reply({ ok: false, error: (e as Error).message });

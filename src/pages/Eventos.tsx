@@ -88,7 +88,7 @@ import { es } from "date-fns/locale";
 import { CampoFecha } from "@/components/CampoFecha";
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
-import { extractDniFromBarcode, lookupDni } from "@/lib/dni";
+import { extractDniFromBarcode, lookupDni, nombreDeRuc } from "@/lib/dni";
 import { buscarPorNombre, parsePadronFile, type Padron, type PersonaPadron } from "@/lib/padron";
 import {
   buscarReservas,
@@ -936,7 +936,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     // trae las fechas, el destino y el cupo
     if (recordsRef.current.length === 0 && !reservaRef.current && !sinReservaRef.current) {
       pendingCodeRef.current = { code, at: Date.now() };
-      resolverReserva(true);
+      resolverReserva("lectura");
       return;
     }
 
@@ -1043,23 +1043,59 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   };
 
   // ================== Reserva del Sheet ==================
-  // Busca la reserva por el título de la lista (institución o contacto). Con
-  // una sola coincidencia se vincula sola; si no, se elige en el aviso.
-  // conLectura: hay un DNI en espera que se registra después.
-  const resolverReserva = async (conLectura: boolean) => {
+  // Busca la reserva por DNI o RUC (los de la lista de invitados, el del
+  // responsable, el RUC del Excel y el DNI en espera), por el título (el de la
+  // lista, la institución del Excel o la razón social del RUC) o por el
+  // contacto entre los invitados. Con una sola coincidencia se vincula sola;
+  // si no, se elige en el aviso.
+  //  - "lectura": hay un DNI en espera que se registra después.
+  //  - "auto": al subir la lista de invitados; si no hay coincidencias no
+  //    muestra el aviso (se vuelve a buscar al registrar el primer DNI).
+  //  - "manual": botón Vincular o Cambiar reserva; siempre muestra el aviso.
+  const resolverReserva = async (modo: "lectura" | "auto" | "manual") => {
     setBuscarReserva("");
-    setAskReserva({ cargando: true, reservas: [], sugeridas: [] });
+    if (modo !== "auto") setAskReserva({ cargando: true, reservas: [], sugeridas: [] });
     try {
-      const { reservas } = await cargarReservas();
-      const sugeridas = buscarReservas(listTitleRef.current, reservas);
-      if (conLectura && sugeridas.length === 1) {
+      const padronActual = padronDatosRef.current;
+      const pendiente = pendingCodeRef.current ? extractDniFromBarcode(pendingCodeRef.current.code) : "";
+      const documentos = [
+        ...(padronActual?.personas.map((p) => p.dni).filter(Boolean) ?? []),
+        ...recordsRef.current.map((r) => r.dni_number),
+        padronActual?.dniResponsable ?? "",
+        padronActual?.ruc ?? "",
+        pendiente,
+      ].filter(Boolean);
+      const [{ reservas }, razonSocial] = await Promise.all([
+        cargarReservas(documentos),
+        padronActual?.ruc ? nombreDeRuc(padronActual.ruc) : Promise.resolve(null),
+      ]);
+      const sugeridas = buscarReservas(
+        {
+          titulos: [listTitleRef.current, padronActual?.organizacion ?? "", razonSocial ?? ""],
+          personas: [
+            ...(padronActual?.personas.map((p) => p.nombre) ?? []),
+            ...recordsRef.current.map((r) => r.full_name ?? ""),
+          ],
+        },
+        reservas
+      );
+      if (modo !== "manual" && sugeridas.length === 1) {
         setAskReserva(null);
         await vincularReserva(sugeridas[0]);
-        retomarLectura();
+        if (modo === "lectura") retomarLectura();
+        else toast.success(`Reserva del Sheet vinculada: ${tituloReserva(sugeridas[0])}`);
+        return;
+      }
+      if (modo === "auto" && sugeridas.length === 0) {
+        toast("No se encontró su reserva en el Sheet: se volverá a buscar al registrar el primer DNI.");
         return;
       }
       setAskReserva({ reservas, sugeridas });
     } catch (e: any) {
+      if (modo === "auto") {
+        toast.error("No se pudo leer la hoja de reservas: " + (e?.message ?? ""));
+        return;
+      }
       setAskReserva({ reservas: [], sugeridas: [], error: e?.message ?? "Error desconocido" });
     }
   };
@@ -1077,7 +1113,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
       id: r.id,
       cupo: r.asistentes,
       datos: {
-        ...r,
+        ...(({ por_documento: _, ...resto }) => resto)(r),
         lugar_ids: destino.lugar_ids,
         bungalow_ids: destino.bungalow_ids,
         sin_ubicar: destino.sin_ubicar,
@@ -1342,7 +1378,11 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
           (sinDni ? `. ${sinDni} sin DNI: se validarán por nombre y apellidos al escanear` : "") +
           (asignados.size ? `. ${asignados.size} ya registrados se validaron por nombre` : "")
       );
+      // Sin reserva vinculada, se busca sola en el Sheet con los datos de la
+      // lista. Si hay un DNI en espera, la busca su registro.
+      const buscarAhora = !reservaRef.current && !pendingCodeRef.current;
       flushPendingCode();
+      if (buscarAhora) resolverReserva("auto");
     } catch (err: any) {
       console.error(err);
       toast.error("No se pudo leer la lista: " + (err?.message ?? ""));
@@ -1587,7 +1627,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                 : askReserva?.error
                   ? "No se pudo leer la hoja de reservas."
                   : askReserva?.sugeridas.length
-                    ? `Hay ${askReserva.sugeridas.length} reservas que coinciden con "${listTitle.trim()}". Elige la correcta.`
+                    ? `Hay ${askReserva.sugeridas.length} reservas que coinciden con este grupo. Elige la correcta.`
                     : "Reservas pagadas en curso o que llegan hasta mañana. La lista tomará sus fechas, el lugar y el cupo de asistentes."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1604,7 +1644,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
               <Button
                 variant="outline"
                 className="w-full"
-                onClick={() => resolverReserva(!!pendingCodeRef.current)}
+                onClick={() => resolverReserva(pendingCodeRef.current ? "lectura" : "manual")}
               >
                 Reintentar
               </Button>
@@ -2006,7 +2046,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                             variant="ghost"
                             size="sm"
                             className="mt-1 h-8 px-2"
-                            onClick={() => resolverReserva(false)}
+                            onClick={() => resolverReserva("manual")}
                           >
                             Cambiar reserva
                           </Button>
@@ -2018,13 +2058,14 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm text-muted-foreground">
                       Sin reserva del Sheet.
-                      {currentRecords.length === 0 && " Se busca sola al registrar el primer DNI."}
+                      {currentRecords.length === 0 &&
+                        " Se busca sola al subir la lista de invitados o al registrar el primer DNI."}
                     </p>
                     <Button
                       variant="outline"
                       size="sm"
                       className="shrink-0"
-                      onClick={() => resolverReserva(false)}
+                      onClick={() => resolverReserva("manual")}
                     >
                       Vincular
                     </Button>

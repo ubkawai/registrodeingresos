@@ -3,6 +3,9 @@
 // de reservas por la Edge Function reservas-sheet (el mismo puente de solo
 // lectura del Dashboard de reservas). Al registrar el primer DNI de una lista
 // se vincula su reserva: la lista toma las fechas, el destino y el cupo.
+// También se busca sola al subir la lista de invitados. Se reconoce por DNI o
+// RUC (comparados en el servidor), por el título (institución, contacto o la
+// razón social del RUC) o por el nombre del contacto entre los invitados.
 
 import { supabase } from "@/integrations/client";
 import type { Bungalow, Centro, Lugar } from "@/lib/estadia";
@@ -17,6 +20,8 @@ export type ReservaSheet = {
   salida: string; // AAAA-MM-DD o vacío
   asistentes: number | null;
   alojamientos: string[];
+  // Su fila del Sheet tiene alguno de los DNI o RUC buscados
+  por_documento?: boolean;
 };
 
 // Lo que se guarda en la lista (scan_lists.reserva) al vincularla
@@ -30,8 +35,12 @@ export type ReservaLista = ReservaSheet & {
   sin_ubicar: string[]; // alojamientos del Sheet que no se encontraron en Eventos
 };
 
-export const cargarReservas = async (): Promise<{ hoy: string; reservas: ReservaSheet[] }> => {
-  const { data, error } = await supabase.functions.invoke("reservas-sheet", { body: {} });
+export const cargarReservas = async (
+  documentos: string[] = []
+): Promise<{ hoy: string; reservas: ReservaSheet[] }> => {
+  const { data, error } = await supabase.functions.invoke("reservas-sheet", {
+    body: { documentos: [...new Set(documentos)].slice(0, 2000) },
+  });
   if (error) throw new Error(error.message);
   if (!data?.ok) throw new Error(data?.error ?? "No se pudo leer la hoja de reservas");
   return { hoy: data.hoy, reservas: data.reservas ?? [] };
@@ -66,16 +75,39 @@ const coinciden = (a: string, b: string) => {
   return corto.every((p) => largo.has(p));
 };
 
-// Reservas que corresponden al título de la lista (institución o contacto)
-export const buscarReservas = (titulo: string, reservas: ReservaSheet[]) =>
-  titulo.trim()
-    ? reservas.filter(
-        (r) =>
-          (r.institucion && coinciden(titulo, r.institucion)) ||
-          (r.nombre && coinciden(titulo, r.nombre)) ||
-          coinciden(titulo, r.cliente)
-      )
-    : [];
+// Reservas que corresponden a la lista, de la señal más segura a la menos:
+//  1. por DNI o RUC (por_documento, ya comparado en el servidor);
+//  2. por título: el de la lista, la institución del Excel o la razón social
+//     de su RUC, contra la institución o el contacto;
+//  3. por el contacto de la reserva entre los invitados (nombre y apellido).
+export type CriteriosReserva = {
+  titulos: string[];
+  personas?: string[];
+};
+
+const porTitulo = (titulo: string, r: ReservaSheet) =>
+  !!titulo.trim() &&
+  ((r.institucion && coinciden(titulo, r.institucion)) ||
+    (r.nombre && coinciden(titulo, r.nombre)) ||
+    coinciden(titulo, r.cliente));
+
+export const buscarReservas = (c: CriteriosReserva | string, reservas: ReservaSheet[]) => {
+  const { titulos, personas = [] } = typeof c === "string" ? { titulos: [c] } : c;
+
+  const porDoc = reservas.filter((r) => r.por_documento);
+  if (porDoc.length) return porDoc;
+
+  const tits = titulos.filter((t) => t.trim());
+  const porTit = reservas.filter((r) => tits.some((t) => porTitulo(t, r)));
+  if (porTit.length) return porTit;
+
+  // Solo nombres de al menos dos palabras, para no confundir "Ana" con otra Ana
+  const conApellido = personas.filter((p) => palabras(p).length >= 2);
+  return reservas.filter(
+    (r) =>
+      !!r.nombre && palabras(r.nombre).length >= 2 && conApellido.some((p) => coinciden(p, r.nombre))
+  );
+};
 
 // ---------- Destino en Eventos ----------
 // Sede → centro; alojamientos → lugar y bungalows. "PLAYA SUR TOTAL" es el
