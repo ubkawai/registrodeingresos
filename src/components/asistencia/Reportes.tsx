@@ -498,6 +498,22 @@ const DetalleJornada = ({
             );
           })()}
 
+          {!jornada.descanso_trabajado &&
+            !jornada.turno_id &&
+            jornada.turno_nombre === "Descanso" && (
+              <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm">
+                <p className="text-xs text-muted-foreground">Trabajó en su día de descanso</p>
+                <p className="font-medium">Falta indicar cómo se toma este día</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(Object.keys(MODO_DESCANSO) as ModoDescanso[]).map((m) => (
+                    <Button key={m} variant="outline" size="sm" className="h-8" onClick={() => setCambiarA(m)}>
+                      {MODO_DESCANSO[m].titulo}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+
           {r.observaciones.length > 0 && (
             <p className="text-sm text-muted-foreground">{r.observaciones.join(" · ")}</p>
           )}
@@ -711,6 +727,11 @@ const MarcaManualDialog = ({
   const [cuando, setCuando] = useState(() => toLocalInput(fechaBase));
   const [motivo, setMotivo] = useState("");
   const [saving, setSaving] = useState(false);
+  // Entrada en su día de descanso: se elige cómo se toma (como en el marcador).
+  // Si esa semana ya descansó, no se pregunta: cuenta como horas extras.
+  const [descanso, setDescanso] = useState<"preguntar" | "horas_extras" | null>(null);
+  const esDescanso = descanso === "preguntar";
+  const [modoDescanso, setModoDescanso] = useState<ModoDescanso>("horas_extras");
 
   useEffect(() => {
     if (!open) return;
@@ -718,8 +739,23 @@ const MarcaManualDialog = ({
     setTipo(tipoInicial);
     setCuando(toLocalInput(fechaBase));
     setMotivo("");
+    setModoDescanso("horas_extras");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    setDescanso(null);
+    if (!open || tipo !== "entrada" || !dni || cuando.length < 16) return;
+    let vigente = true;
+    supabase
+      .rpc("consultar_descanso", { p_dni: dni, p_t: new Date(cuando).toISOString() })
+      .then(({ data }) => {
+        if (vigente && (data === "preguntar" || data === "horas_extras")) setDescanso(data);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [open, tipo, dni, cuando]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -733,13 +769,19 @@ const MarcaManualDialog = ({
       p_tipo: tipo,
       p_marcado_at: new Date(cuando).toISOString(),
       p_motivo: motivo,
+      ...(tipo === "entrada" && esDescanso ? { p_descanso: modoDescanso } : {}),
     });
     setSaving(false);
     if (error) {
       toast.error(error.message);
       return;
     }
-    toast.success("Marca manual registrada");
+    const modoFinal = tipo !== "entrada" ? null : esDescanso ? modoDescanso : descanso;
+    toast.success(
+      modoFinal
+        ? `Entrada registrada en su día de descanso (${MODO_DESCANSO[modoFinal].titulo.toLowerCase()})`
+        : "Marca manual registrada"
+    );
     await onDone();
     onClose();
   };
@@ -817,6 +859,49 @@ const MarcaManualDialog = ({
               </div>
             </div>
           </div>
+
+          {tipo === "entrada" && esDescanso && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium">
+                Ese día es su descanso. ¿Cómo se toma?
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(Object.keys(MODO_DESCANSO) as ModoDescanso[]).map((m) => (
+                  <label
+                    key={m}
+                    className={cn(
+                      "flex cursor-pointer flex-col rounded-md border px-3 py-2 text-sm transition-colors",
+                      modoDescanso === m
+                        ? "border-primary bg-primary/10"
+                        : "hover:bg-muted/60"
+                    )}
+                  >
+                    <span className="flex items-center gap-2 font-medium">
+                      <input
+                        type="radio"
+                        name="modo-descanso"
+                        value={m}
+                        checked={modoDescanso === m}
+                        onChange={() => setModoDescanso(m)}
+                        className="accent-primary"
+                      />
+                      {MODO_DESCANSO[m].titulo}
+                    </span>
+                    <span className="mt-0.5 text-xs text-muted-foreground">
+                      {MODO_DESCANSO[m].detalle}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
+          {tipo === "entrada" && descanso === "horas_extras" && (
+            <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              Ese día es su descanso, pero ya descansó esta semana: se registra como{" "}
+              <span className="font-medium">horas extras</span>.
+            </p>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="motivo-manual">Motivo</Label>

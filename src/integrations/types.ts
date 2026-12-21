@@ -626,6 +626,7 @@ export type Database = {
         Args: { p_jornada: string; p_modo: string; p_motivo: string }
         Returns: Database["public"]["Tables"]["jornadas"]["Row"]
       }
+      consultar_descanso: { Args: { p_dni: string; p_t: string }; Returns: string | null }
       confirmar_cambio_password: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -644,6 +645,7 @@ export type Database = {
       }
       registrar_marca_manual: {
         Args: {
+          p_descanso?: string
           p_dni: string
           p_marcado_at: string
           p_motivo: string
