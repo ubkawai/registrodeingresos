@@ -452,6 +452,8 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   );
   const [padronLoading, setPadronLoading] = useState(false);
   const padronInputRef = useRef<HTMLInputElement | null>(null);
+  // Subir listas a la espera aunque haya un grupo en curso
+  const esperaInputRef = useRef<HTMLInputElement | null>(null);
 
   // Aviso "primero sube la lista" antes de la primera lectura
   const [askPadron, setAskPadron] = useState(false);
@@ -1411,21 +1413,32 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
       toast.error("Hay un grupo en curso: sube un solo archivo como su lista de invitados.");
       return;
     }
-    const directo = abierta || (files.length === 1 && !!pendingCodeRef.current);
+    if (!abierta && !(files.length === 1 && pendingCodeRef.current)) {
+      await subirAEspera(files);
+      return;
+    }
 
     setPadronLoading(true);
     try {
-      if (directo) {
-        const parsed = await parsePadronFile(files[0]);
-        if (parsed.personas.length === 0) {
-          toast.error(`No se encontraron DNI ni nombres en "${files[0].name}"`);
-          return;
-        }
-        await aplicarPadron(parsed, "final");
+      const parsed = await parsePadronFile(files[0]);
+      if (parsed.personas.length === 0) {
+        toast.error(`No se encontraron DNI ni nombres en "${files[0].name}"`);
         return;
       }
+      await aplicarPadron(parsed, "final");
+    } catch (err) {
+      console.error(err);
+      toast.error("No se pudo leer la lista: " + ((err as Error)?.message ?? ""));
+    } finally {
+      setPadronLoading(false);
+      focusScan();
+    }
+  };
 
-      // A la espera
+  // Las listas van a la espera; se usan con el primer DNI de cada grupo
+  const subirAEspera = async (files: File[]) => {
+    setPadronLoading(true);
+    try {
       let subidas = 0;
       for (const file of files) {
         try {
@@ -1461,13 +1474,16 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
         esperaRevisadaRef.current = false;
         retomarLectura();
       }
-    } catch (err: any) {
-      console.error(err);
-      toast.error("No se pudo leer la lista: " + (err?.message ?? ""));
     } finally {
       setPadronLoading(false);
       focusScan();
     }
+  };
+
+  const handleEsperaFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length) await subirAEspera(files);
   };
 
   // La lista de invitados pasa a ser la del grupo en curso (crea la lista
@@ -2305,6 +2321,14 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                   className="hidden"
                   onChange={handlePadronFile}
                 />
+                <input
+                  ref={esperaInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.txt,.pdf"
+                  multiple
+                  className="hidden"
+                  onChange={handleEsperaFiles}
+                />
                 {padron && padronStats ? (
                   <div className="rounded-lg border bg-card p-4">
                     <div className="flex items-baseline justify-between gap-3">
@@ -2400,6 +2424,24 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                         {!openList && currentRecords.length === 0
                           ? "Excel, CSV o PDF con DNI. Puedes subir varias: con el primer DNI se elige sola la del grupo."
                           : "Excel, CSV o PDF con DNI. Cada lectura se compara con ella."}
+                      </span>
+                    </span>
+                  </button>
+                )}
+
+                {/* Con un grupo en curso: subir las listas de los siguientes */}
+                {(padron || currentRecords.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => esperaInputRef.current?.click()}
+                    disabled={padronLoading}
+                    className="mt-3 flex w-full items-center gap-3 rounded-lg border-2 border-dashed border-input px-4 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-card disabled:opacity-60"
+                  >
+                    <FileUp className="h-4 w-4 shrink-0 text-primary" />
+                    <span>
+                      <span className="block text-sm font-semibold">Agregar listas de otros grupos</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Quedan en espera; no cambian la lista de este grupo.
                       </span>
                     </span>
                   </button>
