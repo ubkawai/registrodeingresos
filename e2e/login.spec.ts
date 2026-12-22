@@ -22,5 +22,5 @@ test("inicia sesión y muestra el lector", async ({ page }) => {
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
 
   await expect(page.getByPlaceholder("Escanea o escribe el DNI")).toBeVisible();
-  await expect(page.getByText("Cargar lista de invitados")).toBeVisible();
+  await expect(page.getByText(/Cargar listas? de invitados/)).toBeVisible();
 });

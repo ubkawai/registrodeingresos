@@ -187,6 +187,35 @@ const padronDnis = (row: any): Set<string> | null => {
   return p ? new Set(p.personas.map((x) => x.dni).filter(Boolean)) : null;
 };
 
+// Lista de invitados subida antes de que llegue el grupo (tabla listas_espera).
+// Con el primer DNI escaneado se busca en cuál está y pasa a la lista abierta.
+type ListaEspera = {
+  id: string;
+  archivo: string;
+  organizacion: string | null;
+  fecha_inicio: string | null;
+  fecha_fin: string | null;
+  ruc: string | null;
+  dni_responsable: string | null;
+  personas: PersonaPadron[];
+  created_at: string;
+};
+
+const esperaAPadron = (l: ListaEspera): Padron => ({
+  personas: l.personas,
+  archivo: l.archivo,
+  organizacion: l.organizacion ?? undefined,
+  fechas: l.fecha_inicio ? { inicio: l.fecha_inicio, fin: l.fecha_fin } : undefined,
+  ruc: l.ruc ?? undefined,
+  dniResponsable: l.dni_responsable ?? undefined,
+});
+
+// Aviso "primero sube la lista": listas en espera para elegir.
+//  - coinciden: el DNI escaneado está en varias de ellas.
+//  - desde "inicio": se abrió antes de buscar la reserva y el destino, así que
+//    al elegir se retoma la lectura desde el principio.
+type OpcionesEspera = { listas: ListaEspera[]; coinciden: boolean; desde: "inicio" | "final" };
+
 // Padrón con el DNI guardado en las personas que solo tenían nombre
 const conDnis = (personas: PersonaPadron[], asignados: Map<PersonaPadron, string>) =>
   personas.map((p) => {
@@ -430,6 +459,14 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   // Se eligió seguir sin lista de invitados (hasta finalizar la lista)
   const sinPadronRef = useRef(false);
 
+  // Listas de invitados en espera (subidas antes de que llegue el grupo)
+  const [espera, setEspera] = useState<ListaEspera[]>([]);
+  const esperaRef = useRef<ListaEspera[]>([]);
+  esperaRef.current = espera;
+  const [opcionesEspera, setOpcionesEspera] = useState<OpcionesEspera | null>(null);
+  // Ya se buscó el primer DNI en las listas en espera (hasta finalizar la lista)
+  const esperaRevisadaRef = useRef(false);
+
   // Lector
   const [scanValue, setScanValue] = useState("");
   const scanInputRef = useRef<HTMLInputElement | null>(null);
@@ -519,6 +556,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     setLastAddedId(null);
     seenDnisRef.current = new Set(pendingDnisRef.current);
     sinPadronRef.current = false;
+    esperaRevisadaRef.current = false;
     fijarReserva(null);
     sinReservaRef.current = false;
   };
@@ -548,6 +586,24 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     applyOpenList(toOpenList(data));
     setPadron(toPadron(data));
     setCurrentRecords((data.scanned_records || []).map(toRecord));
+  };
+
+  const loadEspera = async (): Promise<ListaEspera[]> => {
+    const { data, error } = await supabase
+      .from("listas_espera")
+      .select("*")
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.error(error);
+      return esperaRef.current;
+    }
+    const lista = (data ?? []).map((r) => ({
+      ...r,
+      personas: Array.isArray(r.personas) ? (r.personas as PersonaPadron[]) : [],
+    }));
+    esperaRef.current = lista;
+    setEspera(lista);
+    return lista;
   };
 
   // El padrón no se toma del evento de Realtime: Postgres omite los JSONB
@@ -767,10 +823,16 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
           loadSavedLists();
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "listas_espera" },
+        () => loadEspera()
+      )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           setLiveStatus("live");
           loadOpenList();
+          loadEspera();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setLiveStatus("offline");
         }
@@ -778,7 +840,10 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
 
     // El celular suspende la conexión en segundo plano: al volver, ponerse al día
     const onVisible = () => {
-      if (document.visibilityState === "visible") loadOpenList();
+      if (document.visibilityState === "visible") {
+        loadOpenList();
+        loadEspera();
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
 
@@ -932,6 +997,20 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     const code = raw.trim();
     if (!code) return;
 
+    // Primera lectura sin lista de invitados: se busca el DNI en las listas en
+    // espera. Si está en una, esa pasa a ser la lista del grupo.
+    if (
+      recordsRef.current.length === 0 &&
+      !padronRef.current &&
+      !sinPadronRef.current &&
+      !esperaRevisadaRef.current &&
+      esperaRef.current.length > 0
+    ) {
+      pendingCodeRef.current = { code, at: Date.now() };
+      buscarEnEspera(code);
+      return;
+    }
+
     // Antes de la primera lectura se busca la reserva del grupo en el Sheet:
     // trae las fechas, el destino y el cupo
     if (recordsRef.current.length === 0 && !reservaRef.current && !sinReservaRef.current) {
@@ -952,6 +1031,11 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     // que se sigue sin ella). La lectura queda en espera, no se pierde.
     if (!padronRef.current && !sinPadronRef.current && recordsRef.current.length === 0) {
       pendingCodeRef.current = { code, at: Date.now() };
+      setOpcionesEspera(
+        esperaRef.current.length
+          ? { listas: esperaRef.current, coinciden: false, desde: "final" }
+          : null
+      );
       setAskPadron(true);
       return;
     }
@@ -1182,7 +1266,10 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
   const continueSinPadron = () => {
     sinPadronRef.current = true;
     setAskPadron(false);
-    flushPendingCode();
+    // Si el aviso salió antes de la reserva y el destino, se retoma desde ahí
+    if (opcionesEspera?.desde === "inicio") retomarLectura();
+    else flushPendingCode();
+    setOpcionesEspera(null);
     focusScan();
   };
 
@@ -1311,78 +1398,69 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
     setPadron(next);
   };
 
+  // Sin lista abierta, los archivos van a la espera (pueden ser varios): con
+  // el primer DNI se elige sola la lista del grupo. Con la lista abierta, o con
+  // un DNI esperando en la puerta, el archivo es la lista del grupo.
   const handlePadronFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
+
+    const abierta = !!openListRef.current || recordsRef.current.length > 0;
+    if (abierta && files.length > 1) {
+      toast.error("Hay un grupo en curso: sube un solo archivo como su lista de invitados.");
+      return;
+    }
+    const directo = abierta || (files.length === 1 && !!pendingCodeRef.current);
 
     setPadronLoading(true);
     try {
-      const parsed = await parsePadronFile(file);
-      if (parsed.personas.length === 0) {
-        toast.error(`No se encontraron DNI ni nombres en "${file.name}"`);
+      if (directo) {
+        const parsed = await parsePadronFile(files[0]);
+        if (parsed.personas.length === 0) {
+          toast.error(`No se encontraron DNI ni nombres en "${files[0].name}"`);
+          return;
+        }
+        await aplicarPadron(parsed, "final");
         return;
       }
-      // Los ya registrados que no están por DNI se buscan por nombre entre los
-      // que no traen DNI en el Excel, y se les guarda el DNI
-      const dnisExcel = new Set(parsed.personas.map((p) => p.dni).filter(Boolean));
-      const asignados = new Map<PersonaPadron, string>();
-      for (const r of recordsRef.current) {
-        if (dnisExcel.has(r.dni_number)) continue;
-        const libres = parsed.personas.filter((p) => !p.dni && !asignados.has(p));
-        const match = buscarPorNombre(libres, r.full_name ?? "");
-        if (match) asignados.set(match, r.dni_number);
+
+      // A la espera
+      let subidas = 0;
+      for (const file of files) {
+        try {
+          const parsed = await parsePadronFile(file);
+          if (parsed.personas.length === 0) {
+            toast.error(`No se encontraron DNI ni nombres en "${file.name}"`);
+            continue;
+          }
+          const { error } = await supabase.from("listas_espera").insert({
+            archivo: parsed.archivo,
+            organizacion: parsed.organizacion ?? null,
+            fecha_inicio: parsed.fechas?.inicio ?? null,
+            fecha_fin: parsed.fechas?.fin ?? null,
+            ruc: parsed.ruc ?? null,
+            dni_responsable: parsed.dniResponsable ?? null,
+            personas: parsed.personas,
+          });
+          if (error) throw error;
+          subidas++;
+        } catch (err) {
+          console.error(err);
+          toast.error(`No se pudo subir "${file.name}": ${(err as Error)?.message ?? ""}`);
+        }
       }
-      if (asignados.size) parsed.personas = conDnis(parsed.personas, asignados);
-      // Cabecera del Excel: el título es la institución y el horario sale de
-      // "Fecha Campamento" (dos fechas = estadía, una = full day). Se toman
-      // siempre del archivo, aunque la lista ya exista.
-      const tomados: string[] = [];
-      if (parsed.organizacion) {
-        setListTitle(parsed.organizacion);
-        listTitleRef.current = parsed.organizacion;
-        tomados.push(`título "${parsed.organizacion}"`);
-      }
-      if (parsed.fechas) {
-        const { inicio, fin } = parsed.fechas;
-        const modalidad: Modalidad = fin && fin !== inicio ? "estadia" : "full_day";
-        await cambiarHorario({ modalidad, fecha_inicio: inicio, fecha_fin: fin ?? inicio });
-        tomados.push(
-          `${HORARIO[modalidad].nombre.toLowerCase()} del ${format(new Date(inicio + "T12:00"), "dd/MM/yyyy")}` +
-            (fin && fin !== inicio ? ` al ${format(new Date(fin + "T12:00"), "dd/MM/yyyy")}` : "")
+      await loadEspera();
+      if (subidas) {
+        toast.success(
+          `${subidas} lista(s) en espera. Al escanear el primer DNI de un grupo se elige sola su lista.`
         );
       }
-      await savePadron(parsed);
-      // Si la lista ya existía, se guarda el título del Excel
-      const abierta = openListRef.current;
-      if (parsed.organizacion && abierta && abierta.title !== parsed.organizacion) {
-        const { error } = await supabase
-          .from("scan_lists")
-          .update({ title: parsed.organizacion })
-          .eq("id", abierta.id);
-        if (error) toast.error("No se pudo guardar el título: " + error.message);
-        else openListRef.current = { ...abierta, title: parsed.organizacion };
+      // Se subió desde el aviso con un DNI en la puerta: se busca en ellas
+      if (pendingCodeRef.current) {
+        esperaRevisadaRef.current = false;
+        retomarLectura();
       }
-      if (tomados.length) toast(`Del Excel: ${tomados.join(" y ")}.`);
-      // padronRef se actualiza en el próximo render; se fija ya para que la
-      // lectura en espera se valide contra la lista recién subida
-      padronRef.current = new Map(
-        parsed.personas.filter((p) => p.dni).map((p) => [p.dni, p.nombre])
-      );
-      padronDatosRef.current = parsed;
-      const sinNombre = parsed.personas.filter((p) => !p.nombre).length;
-      const sinDni = parsed.personas.filter((p) => !p.dni).length;
-      toast.success(
-        `Lista cargada: ${parsed.personas.length} personas` +
-          (sinNombre ? ` (${sinNombre} sin nombre)` : "") +
-          (sinDni ? `. ${sinDni} sin DNI: se validarán por nombre y apellidos al escanear` : "") +
-          (asignados.size ? `. ${asignados.size} ya registrados se validaron por nombre` : "")
-      );
-      // Sin reserva vinculada, se busca sola en el Sheet con los datos de la
-      // lista. Si hay un DNI en espera, la busca su registro.
-      const buscarAhora = !reservaRef.current && !pendingCodeRef.current;
-      flushPendingCode();
-      if (buscarAhora) resolverReserva("auto");
     } catch (err: any) {
       console.error(err);
       toast.error("No se pudo leer la lista: " + (err?.message ?? ""));
@@ -1390,6 +1468,120 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
       setPadronLoading(false);
       focusScan();
     }
+  };
+
+  // La lista de invitados pasa a ser la del grupo en curso (crea la lista
+  // abierta si aún no existe). continuar: con un DNI en la puerta, "inicio"
+  // retoma la lectura desde el principio (reserva y destino) y "final" la
+  // registra directamente.
+  const aplicarPadron = async (parsed: Padron, continuar: "inicio" | "final") => {
+    // Los ya registrados que no están por DNI se buscan por nombre entre los
+    // que no traen DNI en el Excel, y se les guarda el DNI
+    const dnisExcel = new Set(parsed.personas.map((p) => p.dni).filter(Boolean));
+    const asignados = new Map<PersonaPadron, string>();
+    for (const r of recordsRef.current) {
+      if (dnisExcel.has(r.dni_number)) continue;
+      const libres = parsed.personas.filter((p) => !p.dni && !asignados.has(p));
+      const match = buscarPorNombre(libres, r.full_name ?? "");
+      if (match) asignados.set(match, r.dni_number);
+    }
+    if (asignados.size) parsed.personas = conDnis(parsed.personas, asignados);
+    // Cabecera del Excel: el título es la institución y el horario sale de
+    // "Fecha Campamento" (dos fechas = estadía, una = full day). Se toman
+    // siempre del archivo, aunque la lista ya exista.
+    const tomados: string[] = [];
+    if (parsed.organizacion) {
+      setListTitle(parsed.organizacion);
+      listTitleRef.current = parsed.organizacion;
+      tomados.push(`título "${parsed.organizacion}"`);
+    }
+    if (parsed.fechas) {
+      const { inicio, fin } = parsed.fechas;
+      const modalidad: Modalidad = fin && fin !== inicio ? "estadia" : "full_day";
+      await cambiarHorario({ modalidad, fecha_inicio: inicio, fecha_fin: fin ?? inicio });
+      tomados.push(
+        `${HORARIO[modalidad].nombre.toLowerCase()} del ${format(new Date(inicio + "T12:00"), "dd/MM/yyyy")}` +
+          (fin && fin !== inicio ? ` al ${format(new Date(fin + "T12:00"), "dd/MM/yyyy")}` : "")
+      );
+    }
+    await savePadron(parsed);
+    // Si la lista ya existía, se guarda el título del Excel
+    const abierta = openListRef.current;
+    if (parsed.organizacion && abierta && abierta.title !== parsed.organizacion) {
+      const { error } = await supabase
+        .from("scan_lists")
+        .update({ title: parsed.organizacion })
+        .eq("id", abierta.id);
+      if (error) toast.error("No se pudo guardar el título: " + error.message);
+      else openListRef.current = { ...abierta, title: parsed.organizacion };
+    }
+    if (tomados.length) toast(`Del Excel: ${tomados.join(" y ")}.`);
+    // padronRef se actualiza en el próximo render; se fija ya para que la
+    // lectura en espera se valide contra la lista recién subida
+    padronRef.current = new Map(
+      parsed.personas.filter((p) => p.dni).map((p) => [p.dni, p.nombre])
+    );
+    padronDatosRef.current = parsed;
+    const sinNombre = parsed.personas.filter((p) => !p.nombre).length;
+    const sinDni = parsed.personas.filter((p) => !p.dni).length;
+    toast.success(
+      `Lista cargada: ${parsed.personas.length} personas` +
+        (sinNombre ? ` (${sinNombre} sin nombre)` : "") +
+        (sinDni ? `. ${sinDni} sin DNI: se validarán por nombre y apellidos al escanear` : "") +
+        (asignados.size ? `. ${asignados.size} ya registrados se validaron por nombre` : "")
+    );
+    // Sin reserva vinculada, se busca sola en el Sheet con los datos de la
+    // lista. Si hay un DNI en espera, la busca su registro.
+    const buscarAhora = !reservaRef.current && !pendingCodeRef.current;
+    if (continuar === "inicio") retomarLectura();
+    else flushPendingCode();
+    if (buscarAhora) resolverReserva("auto");
+  };
+
+  // Primer DNI: ¿en qué lista en espera está? (se consulta la bandeja al día)
+  const buscarEnEspera = async (code: string) => {
+    esperaRevisadaRef.current = true;
+    const dni = extractDniFromBarcode(code);
+    const listas = await loadEspera();
+    const coinciden = dni ? listas.filter((l) => l.personas.some((p) => p.dni === dni)) : [];
+    if (coinciden.length === 1) {
+      await usarListaEspera(coinciden[0], "inicio");
+      return;
+    }
+    if (coinciden.length > 1) {
+      setOpcionesEspera({ listas: coinciden, coinciden: true, desde: "inicio" });
+      setAskPadron(true);
+      return;
+    }
+    // No está en ninguna: sigue como siempre (al final se ofrecen las listas)
+    retomarLectura();
+  };
+
+  // Una lista en espera pasa a ser la del grupo y sale de la bandeja
+  const usarListaEspera = async (l: ListaEspera, continuar: "inicio" | "final") => {
+    setAskPadron(false);
+    setOpcionesEspera(null);
+    setPadronLoading(true);
+    try {
+      await aplicarPadron(esperaAPadron(l), continuar);
+      const { error } = await supabase.from("listas_espera").delete().eq("id", l.id);
+      if (error) console.error(error);
+      await loadEspera();
+    } catch (err) {
+      console.error(err);
+      toast.error("No se pudo usar la lista: " + ((err as Error)?.message ?? ""));
+    } finally {
+      setPadronLoading(false);
+      focusScan();
+    }
+  };
+
+  const quitarListaEspera = async (l: ListaEspera) => {
+    if (!window.confirm(`¿Quitar "${l.organizacion || l.archivo}" de las listas en espera?`)) return;
+    const { error } = await supabase.from("listas_espera").delete().eq("id", l.id);
+    if (error) toast.error("No se pudo quitar: " + error.message);
+    await loadEspera();
+    focusScan();
   };
 
   const handleRemovePadron = async () => {
@@ -1585,22 +1777,52 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
         <AlertDialogContent className="max-w-md rounded-lg">
           <AlertDialogHeader>
             <AlertDialogTitle className="font-sign text-2xl font-bold">
-              Primero sube la lista de invitados
+              {opcionesEspera?.coinciden
+                ? "Este DNI está en varias listas"
+                : opcionesEspera
+                  ? "¿De qué lista es este grupo?"
+                  : "Primero sube la lista de invitados"}
             </AlertDialogTitle>
             <AlertDialogDescription className="text-base">
-              Sin el Excel o PDF no se puede verificar si cada persona está en la lista.
-              El DNI que escaneaste se registrará al continuar o apenas termine de
-              subirse el archivo.
+              {opcionesEspera?.coinciden
+                ? "Elige la lista de este grupo. El DNI que escaneaste se registrará en ella."
+                : opcionesEspera
+                  ? "El DNI que escaneaste no está en las listas en espera (quizá su lista solo trae nombres). Elige la del grupo, sube otra o continúa sin lista."
+                  : "Sin el Excel o PDF no se puede verificar si cada persona está en la lista. El DNI que escaneaste se registrará al continuar o apenas termine de subirse el archivo."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {opcionesEspera && (
+            <ul className="max-h-72 space-y-2 overflow-y-auto">
+              {opcionesEspera.listas.map((l) => (
+                <li key={l.id}>
+                  <button
+                    type="button"
+                    onClick={() => usarListaEspera(l, opcionesEspera.desde)}
+                    disabled={padronLoading}
+                    className="w-full rounded-md border px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/60 disabled:opacity-60"
+                  >
+                    <span className="block font-semibold">{l.organizacion || l.archivo}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {l.personas.length} personas
+                      {l.fecha_inicio && ` · ${fechaCorta(l.fecha_inicio)}`}
+                      {l.fecha_fin && l.fecha_fin !== l.fecha_inicio && ` al ${fechaCorta(l.fecha_fin)}`}
+                      {l.organizacion && ` · ${l.archivo}`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <AlertDialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" className="h-11 rounded-md" onClick={continueSinPadron}>
-              Continuar sin archivo
+              Continuar sin lista
             </Button>
-            <Button className="h-11 rounded-md" onClick={uploadFromAsk} autoFocus>
-              <FileUp className="mr-2 h-4 w-4" />
-              Subir archivo
-            </Button>
+            {!opcionesEspera?.coinciden && (
+              <Button className="h-11 rounded-md" onClick={uploadFromAsk} autoFocus={!opcionesEspera}>
+                <FileUp className="mr-2 h-4 w-4" />
+                Subir archivo
+              </Button>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -2079,6 +2301,7 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                   ref={padronInputRef}
                   type="file"
                   accept=".xlsx,.xls,.csv,.txt,.pdf"
+                  multiple={!openList && currentRecords.length === 0}
                   className="hidden"
                   onChange={handlePadronFile}
                 />
@@ -2168,12 +2391,69 @@ const Eventos = ({ session, role, onCambiarModulo }: EventosProps) => {
                       <FileUp className="h-5 w-5 shrink-0 text-primary" />
                     )}
                     <span>
-                      <span className="block text-sm font-semibold">Cargar lista de invitados</span>
+                      <span className="block text-sm font-semibold">
+                        {!openList && currentRecords.length === 0
+                          ? "Cargar listas de invitados"
+                          : "Cargar lista de invitados"}
+                      </span>
                       <span className="block text-sm text-muted-foreground">
-                        Excel, CSV o PDF con DNI. Cada lectura se compara con ella.
+                        {!openList && currentRecords.length === 0
+                          ? "Excel, CSV o PDF con DNI. Puedes subir varias: con el primer DNI se elige sola la del grupo."
+                          : "Excel, CSV o PDF con DNI. Cada lectura se compara con ella."}
                       </span>
                     </span>
                   </button>
+                )}
+
+                {/* Listas en espera: se elige sola con el primer DNI del grupo */}
+                {espera.length > 0 && (
+                  <div className="mt-3 rounded-lg border bg-card">
+                    <p className="border-b px-4 py-2.5 text-sm font-semibold">
+                      Listas en espera ({espera.length})
+                    </p>
+                    <ul className="divide-y">
+                      {espera.map((l) => (
+                        <li key={l.id} className="flex items-center gap-2 px-4 py-2.5">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium" title={l.archivo}>
+                              {l.organizacion || l.archivo}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {l.personas.length} personas
+                              {l.fecha_inicio && ` · ${fechaCorta(l.fecha_inicio)}`}
+                              {l.fecha_fin && l.fecha_fin !== l.fecha_inicio && ` al ${fechaCorta(l.fecha_fin)}`}
+                            </p>
+                          </div>
+                          {!padron && currentRecords.length === 0 && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 px-2.5"
+                              onClick={() => usarListaEspera(l, "final")}
+                              disabled={padronLoading}
+                            >
+                              Usar ahora
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => quitarListaEspera(l)}
+                            title="Quitar de la espera"
+                            aria-label={`Quitar ${l.organizacion || l.archivo} de la espera`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                    {padron && (
+                      <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+                        Se usarán con el siguiente grupo, al finalizar esta lista.
+                      </p>
+                    )}
+                  </div>
                 )}
               </section>
 

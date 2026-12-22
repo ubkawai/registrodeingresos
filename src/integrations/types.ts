@@ -338,6 +338,45 @@ export type Database = {
           },
         ]
       }
+      listas_espera: {
+        Row: {
+          archivo: string
+          created_at: string
+          dni_responsable: string | null
+          fecha_fin: string | null
+          fecha_inicio: string | null
+          id: string
+          organizacion: string | null
+          personas: Json
+          ruc: string | null
+          user_id: string
+        }
+        Insert: {
+          archivo: string
+          created_at?: string
+          dni_responsable?: string | null
+          fecha_fin?: string | null
+          fecha_inicio?: string | null
+          id?: string
+          organizacion?: string | null
+          personas: Json
+          ruc?: string | null
+          user_id?: string
+        }
+        Update: {
+          archivo?: string
+          created_at?: string
+          dni_responsable?: string | null
+          fecha_fin?: string | null
+          fecha_inicio?: string | null
+          id?: string
+          organizacion?: string | null
+          personas?: Json
+          ruc?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string

@@ -38,18 +38,22 @@ export type ReservaSheet = {
 };
 
 // DNI (8 dígitos) y RUC (11) de cualquier celda de la fila, sin importar el
-// nombre de la columna. Un RUC 10 (persona natural) lleva el DNI dentro.
+// nombre de la columna, aunque vayan con texto ("DNI: 10433207",
+// "10433207 / Juan"). Un RUC 10 (persona natural) lleva el DNI dentro.
+// Los celulares (9 dígitos) y las fechas no calzan.
 const documentosDeFila = (f: Valor[]): Set<string> => {
   const docs = new Set<string>();
   for (const v of f) {
-    const t = String(v ?? "").replace(/[\s.\-]/g, "");
-    if (/^\d{8}$/.test(t)) docs.add(t);
-    else if (/^\d{7}$/.test(t) && typeof v === "number") docs.add(t.padStart(8, "0"));
-    else if (/^\d{11}$/.test(t)) {
-      docs.add(t);
-      if (t.startsWith("10")) docs.add(t.slice(2, 10));
+    if (typeof v === "number") {
+      // Excel pierde el 0 inicial del DNI: 01234567 -> 1234567
+      const t = String(v);
+      if (/^\d{7,8}$/.test(t)) docs.add(t.padStart(8, "0"));
+      else if (/^\d{11}$/.test(t)) docs.add(t);
+    } else {
+      for (const m of String(v ?? "").matchAll(/(?<!\d)(\d{8}|\d{11})(?!\d)/g)) docs.add(m[1]);
     }
   }
+  for (const d of [...docs]) if (d.length === 11 && d.startsWith("10")) docs.add(d.slice(2, 10));
   return docs;
 };
 
