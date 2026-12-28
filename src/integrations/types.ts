@@ -89,6 +89,10 @@ export type Database = {
           descanso_cambiado_at: string | null
           descanso_cambiado_por: string | null
           descanso_cambio_motivo: string | null
+          horas_extras_at: string | null
+          horas_extras_estado: string | null
+          horas_extras_motivo: string | null
+          horas_extras_por: string | null
           tolerancia_min: number
           turno_id: string | null
           turno_nombre: string | null
@@ -107,6 +111,10 @@ export type Database = {
           descanso_cambiado_at?: string | null
           descanso_cambiado_por?: string | null
           descanso_cambio_motivo?: string | null
+          horas_extras_at?: string | null
+          horas_extras_estado?: string | null
+          horas_extras_motivo?: string | null
+          horas_extras_por?: string | null
           tolerancia_min?: number
           turno_id?: string | null
           turno_nombre?: string | null
@@ -125,6 +133,10 @@ export type Database = {
           descanso_cambiado_at?: string | null
           descanso_cambiado_por?: string | null
           descanso_cambio_motivo?: string | null
+          horas_extras_at?: string | null
+          horas_extras_estado?: string | null
+          horas_extras_motivo?: string | null
+          horas_extras_por?: string | null
           tolerancia_min?: number
           turno_id?: string | null
           turno_nombre?: string | null
@@ -669,6 +681,10 @@ export type Database = {
       confirmar_cambio_password: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      decidir_horas_extras: {
+        Args: { p_jornada: string; p_aprobar: boolean; p_motivo?: string }
+        Returns: Database["public"]["Tables"]["jornadas"]["Row"]
       }
       es_rrhh: { Args: Record<PropertyKey, never>; Returns: boolean }
       estado_puerta: { Args: { p_centro_id: string }; Returns: Json }

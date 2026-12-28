@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import {
   ArrowLeftRight,
   Ban,
+  Check,
   FileDown,
   Loader2,
   Plus,
@@ -34,6 +35,7 @@ import { format, startOfMonth } from "date-fns";
 import { CampoFecha } from "@/components/CampoFecha";
 import { cn } from "@/lib/utils";
 import {
+  ESTADO_EXTRAS,
   JORNADA_SELECT,
   MODO_DESCANSO,
   TIPO_LABEL,
@@ -131,6 +133,7 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
         tardanzas: number;
         tardanzaMin: number;
         sobretiempo: number;
+        porAutorizar: number;
         incompletas: number;
       }
     >();
@@ -144,15 +147,17 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
         tardanzas: 0,
         tardanzaMin: 0,
         sobretiempo: 0,
+        porAutorizar: 0,
         incompletas: 0,
       };
       acc.jornadas++;
-      acc.trabajado += r.trabajadoMin ?? 0;
+      acc.trabajado += r.computableMin ?? 0;
       if (r.tardanzaMin) {
         acc.tardanzas++;
         acc.tardanzaMin += r.tardanzaMin;
       }
       acc.sobretiempo += r.sobretiempoMin;
+      if (r.estadoExtras === "pendiente") acc.porAutorizar += r.sobretiempoDetectadoMin;
       if (!r.entrada || !r.salida) acc.incompletas++;
       porDni.set(j.dni, acc);
     }
@@ -328,10 +333,32 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
                       {r.tardanzaMin ? `${r.tardanzaMin} min` : ""}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                      {duracion(r.trabajadoMin)}
+                      {duracion(r.computableMin)}
+                      {r.computableMin !== r.trabajadoMin && (
+                        <p className="text-xs text-muted-foreground">
+                          marcó {duracion(r.trabajadoMin)}
+                        </p>
+                      )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-accent">
-                      {r.sobretiempoMin ? duracion(r.sobretiempoMin) : ""}
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                      {r.estadoExtras && (
+                        <>
+                          <span
+                            className={cn(
+                              r.estadoExtras === "aprobado" ? "text-accent" : "text-muted-foreground",
+                              r.estadoExtras === "rechazado" && "line-through"
+                            )}
+                          >
+                            {duracion(r.sobretiempoDetectadoMin)}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn("ml-1.5 px-1.5 py-0 text-[11px]", ESTADO_EXTRAS[r.estadoExtras].clase)}
+                          >
+                            {ESTADO_EXTRAS[r.estadoExtras].titulo}
+                          </Badge>
+                        </>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-xs text-muted-foreground">
                       {r.observaciones.join(" · ")}
@@ -367,6 +394,11 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {r.sobretiempo ? duracion(r.sobretiempo) : ""}
+                    {r.porAutorizar > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        + {duracion(r.porAutorizar)} por autorizar
+                      </p>
+                    )}
                   </td>
                   <td
                     className={cn(
@@ -384,8 +416,10 @@ export const Reportes = ({ empleador }: { empleador: Empleador | null }) => {
       </div>
 
       <p className="text-xs text-muted-foreground print:hidden">
-        Sobretiempo = permanencia después del horario de salida del turno. Las marcas se conservan 5
-        años y no se pueden borrar; las correcciones quedan registradas con su motivo.
+        Sobretiempo = permanencia después del horario de salida del turno. Solo cuenta si RR.HH. o el
+        administrador lo aprueban (abre el registro); mientras tanto la jornada cuenta como máximo 8 h.
+        Las marcas se conservan 5 años y no se pueden borrar; las correcciones quedan registradas con su
+        motivo.
       </p>
 
       <DetalleJornada jornada={detalle} onClose={() => setDetalle(null)} onChange={load} />
@@ -416,6 +450,7 @@ const DetalleJornada = ({
   const [anular, setAnular] = useState<Marca | null>(null);
   const [agregar, setAgregar] = useState(false);
   const [cambiarA, setCambiarA] = useState<ModoDescanso | null>(null);
+  const [decidir, setDecidir] = useState<"aprobar" | "rechazar" | null>(null);
 
   if (!jornada) return null;
   const marcas = [...jornada.marcas].sort((a, b) => a.marcado_at.localeCompare(b.marcado_at));
@@ -423,7 +458,7 @@ const DetalleJornada = ({
 
   return (
     <>
-      <Dialog open={!!jornada && !anular && !agregar && !cambiarA} onOpenChange={(o) => !o && onClose()}>
+      <Dialog open={!!jornada && !anular && !agregar && !cambiarA && !decidir} onOpenChange={(o) => !o && onClose()}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{jornada.trabajadores?.nombre_completo}</DialogTitle>
@@ -514,6 +549,51 @@ const DetalleJornada = ({
               </div>
             )}
 
+          {r.estadoExtras && (
+            <div className="rounded-md border px-3 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">Horas extras</p>
+                  <p className="font-medium">
+                    {duracion(r.sobretiempoDetectadoMin)}{" "}
+                    <Badge
+                      variant="outline"
+                      className={cn("ml-1 px-1.5 py-0 text-[11px]", ESTADO_EXTRAS[r.estadoExtras].clase)}
+                    >
+                      {ESTADO_EXTRAS[r.estadoExtras].titulo}
+                    </Badge>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {r.estadoExtras === "aprobado"
+                      ? `Cuentan las horas extras: ${duracion(r.computableMin)} en total`
+                      : `Sin aprobar cuenta ${duracion(r.computableMin)} (máximo 8 h)`}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {r.estadoExtras !== "aprobado" && (
+                    <Button size="sm" className="h-8" onClick={() => setDecidir("aprobar")}>
+                      <Check className="mr-1.5 h-3.5 w-3.5" />
+                      Aprobar
+                    </Button>
+                  )}
+                  {r.estadoExtras !== "rechazado" && (
+                    <Button variant="outline" size="sm" className="h-8" onClick={() => setDecidir("rechazar")}>
+                      <Ban className="mr-1.5 h-3.5 w-3.5" />
+                      Rechazar
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {jornada.horas_extras_at && (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {r.estadoExtras === "aprobado" ? "Aprobado" : "Rechazado"} el{" "}
+                  {format(new Date(jornada.horas_extras_at), "dd/MM/yyyy HH:mm")}
+                  {jornada.horas_extras_motivo && `: ${jornada.horas_extras_motivo}`}
+                </p>
+              )}
+            </div>
+          )}
+
           {r.observaciones.length > 0 && (
             <p className="text-sm text-muted-foreground">{r.observaciones.join(" · ")}</p>
           )}
@@ -526,6 +606,17 @@ const DetalleJornada = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DecidirExtrasDialog
+        jornadaId={jornada.id}
+        accion={decidir}
+        minutos={r.sobretiempoDetectadoMin}
+        onClose={() => setDecidir(null)}
+        onDone={async () => {
+          setDecidir(null);
+          await onChange();
+        }}
+      />
 
       <CambiarDescansoDialog
         jornadaId={jornada.id}
@@ -559,6 +650,94 @@ const DetalleJornada = ({
         }}
       />
     </>
+  );
+};
+
+const DecidirExtrasDialog = ({
+  jornadaId,
+  accion,
+  minutos,
+  onClose,
+  onDone,
+}: {
+  jornadaId: string;
+  accion: "aprobar" | "rechazar" | null;
+  minutos: number;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) => {
+  const [motivo, setMotivo] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setMotivo(""), [accion]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accion) return;
+    setSaving(true);
+    const { error } = await supabase.rpc("decidir_horas_extras", {
+      p_jornada: jornadaId,
+      p_aprobar: accion === "aprobar",
+      p_motivo: motivo,
+    });
+    setSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(accion === "aprobar" ? "Horas extras aprobadas" : "Horas extras rechazadas");
+    await onDone();
+  };
+
+  return (
+    <Dialog open={!!accion} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>
+              {accion === "aprobar" ? "Aprobar" : "Rechazar"} {duracion(minutos)} de horas extras
+            </DialogTitle>
+            <DialogDescription>
+              {accion === "aprobar"
+                ? "Las horas extras se suman a la jornada."
+                : "La jornada contará como máximo 8 h."}{" "}
+              Queda registrado con tu usuario.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="motivo-extras">
+              Motivo{accion === "aprobar" && " (opcional)"}
+            </Label>
+            <Textarea
+              id="motivo-extras"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder={
+                accion === "aprobar"
+                  ? "Ej. cierre de inventario autorizado por el jefe de área"
+                  : "Ej. no fue solicitado por su jefe"
+              }
+              minLength={accion === "rechazar" ? 5 : undefined}
+              required={accion === "rechazar"}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant={accion === "rechazar" ? "destructive" : "default"}
+              disabled={saving}
+            >
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {accion === "aprobar" ? "Aprobar" : "Rechazar"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };
 

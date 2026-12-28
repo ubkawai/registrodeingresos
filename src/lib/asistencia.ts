@@ -143,6 +143,19 @@ const hMin = (min: number | null) =>
 const minutosEntre = (a: string, b: string) =>
   (new Date(b).getTime() - new Date(a).getTime()) / 60000;
 
+// ================== Autorización de horas extras ==================
+// El sobretiempo solo cuenta si RR.HH. o el administrador lo aprueban.
+// Mientras está pendiente o si se rechaza, la jornada cuenta como máximo 8 h.
+export type EstadoExtras = "pendiente" | "aprobado" | "rechazado";
+
+export const JORNADA_MAX_SIN_EXTRAS_MIN = 8 * 60;
+
+export const ESTADO_EXTRAS: Record<EstadoExtras, { titulo: string; clase: string }> = {
+  pendiente: { titulo: "Pendiente", clase: "bg-warning/20 text-foreground border-warning/50" },
+  aprobado: { titulo: "Aprobado", clase: "bg-success/15 text-success border-success/40" },
+  rechazado: { titulo: "Rechazado", clase: "bg-destructive/10 text-destructive border-destructive/30" },
+};
+
 // ================== Resumen de una jornada ==================
 export type ResumenJornada = {
   entrada: Marca | null;
@@ -151,8 +164,11 @@ export type ResumenJornada = {
   salida: Marca | null;
   tardanzaMin: number;
   refrigerioMin: number | null;
-  trabajadoMin: number | null;
-  sobretiempoMin: number;
+  trabajadoMin: number | null; // tiempo real entre entrada y salida
+  computableMin: number | null; // lo que cuenta: sin extras aprobadas, máximo 8 h
+  sobretiempoDetectadoMin: number; // sobretiempo marcado (aprobado o no)
+  sobretiempoMin: number; // sobretiempo que cuenta (solo el aprobado)
+  estadoExtras: EstadoExtras | null; // null = no hubo sobretiempo
   salidaAnticipadaMin: number;
   manual: boolean;
   anuladas: Marca[];
@@ -188,11 +204,27 @@ export const resumirJornada = (j: Jornada): ResumenJornada => {
   // Permanencia después del horario de salida (art. 7: se presume sobretiempo).
   // En un reingreso (volvió a entrar tras cumplir su turno) o en un descanso
   // trabajado como horas extras, todo es sobretiempo.
-  const sobretiempoMin = j.reingreso || j.descanso_trabajado === "horas_extras"
+  const sobretiempoDetectadoMin = j.reingreso || j.descanso_trabajado === "horas_extras"
     ? Math.max(0, Math.floor(trabajadoMin ?? 0))
     : salida && j.programada_fin
       ? Math.max(0, Math.floor(minutosEntre(j.programada_fin, salida.marcado_at)))
       : 0;
+
+  // Solo cuenta si está aprobado. Sin aprobar, la jornada cuenta hasta 8 h
+  // (un reingreso es todo extra: sin aprobar no cuenta nada).
+  const estadoExtras: EstadoExtras | null = sobretiempoDetectadoMin
+    ? ((j.horas_extras_estado as EstadoExtras | null) ?? "pendiente")
+    : null;
+  const aprobado = estadoExtras === "aprobado";
+  const sobretiempoMin = aprobado ? sobretiempoDetectadoMin : 0;
+  const computableMin =
+    trabajadoMin == null
+      ? null
+      : !estadoExtras || aprobado
+        ? trabajadoMin
+        : j.reingreso
+          ? 0
+          : Math.min(trabajadoMin, JORNADA_MAX_SIN_EXTRAS_MIN);
 
   const salidaAnticipadaMin =
     salida && j.programada_fin
@@ -214,6 +246,10 @@ export const resumirJornada = (j: Jornada): ResumenJornada => {
   if (refrigerioMin != null && j.refrigerio_min > 0 && refrigerioMin > j.refrigerio_min + 5) {
     observaciones.push(`Refrigerio excedido ${Math.round(refrigerioMin - j.refrigerio_min)} min`);
   }
+  if (estadoExtras === "pendiente")
+    observaciones.push(`Horas extras ${duracion(sobretiempoDetectadoMin)} por autorizar: cuentan 8 h`);
+  if (estadoExtras === "rechazado")
+    observaciones.push(`Horas extras ${duracion(sobretiempoDetectadoMin)} rechazadas: cuentan 8 h`);
   if (salidaAnticipadaMin > 0) observaciones.push(`Salida anticipada ${duracion(salidaAnticipadaMin)}`);
   const manual = validas.some((m) => m.origen === "manual");
   if (manual) observaciones.push("Con corrección manual");
@@ -227,7 +263,10 @@ export const resumirJornada = (j: Jornada): ResumenJornada => {
     tardanzaMin,
     refrigerioMin,
     trabajadoMin,
+    computableMin,
+    sobretiempoDetectadoMin,
     sobretiempoMin,
+    estadoExtras,
     salidaAnticipadaMin,
     manual,
     anuladas,
@@ -294,7 +333,10 @@ export const filasReporte = (
     "Tardanza (min)",
     "Refrigerio (h:mm)",
     "Horas trabajadas (h:mm)",
-    "Sobretiempo (h:mm)",
+    "Horas computables (h:mm)",
+    "Sobretiempo marcado (h:mm)",
+    "Horas extras",
+    "Sobretiempo aprobado (h:mm)",
     "Observaciones",
   ],
   ...jornadas.map((j) => {
@@ -313,6 +355,9 @@ export const filasReporte = (
       r.tardanzaMin || "",
       hMin(r.refrigerioMin),
       hMin(r.trabajadoMin),
+      hMin(r.computableMin),
+      r.sobretiempoDetectadoMin ? hMin(r.sobretiempoDetectadoMin) : "",
+      r.estadoExtras ? ESTADO_EXTRAS[r.estadoExtras].titulo : "",
       r.sobretiempoMin ? hMin(r.sobretiempoMin) : "",
       r.observaciones.join(" | "),
     ];
