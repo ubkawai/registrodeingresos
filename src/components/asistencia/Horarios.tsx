@@ -42,6 +42,7 @@ import {
   X,
 } from "lucide-react";
 import { addMonths, eachDayOfInterval, endOfMonth, format, getDay, startOfMonth } from "date-fns";
+import { feriado } from "@/lib/feriados";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import {
@@ -402,17 +403,25 @@ export const Horarios = ({
                   Trabajador
                 </th>
                 {dias.map((d) => {
-                  const finde = getDay(d) === 0 || getDay(d) === 6;
+                  // En rojo solo los domingos y los feriados
+                  const nombreFeriado = feriado(ymd(d));
+                  const rojo = getDay(d) === 0 || !!nombreFeriado;
                   return (
                     <th
                       key={ymd(d)}
+                      title={nombreFeriado ? `Feriado: ${nombreFeriado}` : undefined}
                       className={cn(
                         "min-w-[34px] px-0.5 py-1 text-center font-medium",
-                        finde && "text-destructive",
+                        rojo && "text-destructive",
                         ymd(d) === hoy && "bg-primary/10"
                       )}
                     >
-                      <div className="text-[10px] uppercase leading-none text-muted-foreground">
+                      <div
+                        className={cn(
+                          "text-[10px] uppercase leading-none",
+                          rojo ? "text-destructive" : "text-muted-foreground"
+                        )}
+                      >
                         {format(d, "EEEEE", { locale: es })}
                       </div>
                       <div className="tabular-nums">{format(d, "d")}</div>
@@ -455,7 +464,9 @@ export const Horarios = ({
                               pintar(w.dni, fecha);
                             }}
                             onPointerEnter={() => pintando.current && pintar(w.dni, fecha)}
-                            title={`${format(d, "EEEE d", { locale: es })}: ${
+                            title={`${format(d, "EEEE d", { locale: es })}${
+                              feriado(fecha) ? ` (feriado: ${feriado(fecha)})` : ""
+                            }: ${
                               t ? `${t.nombre} ${turnoHorario(t)}` : v === null ? "Descanso" : "Sin programar"
                             }`}
                             className={cn(
